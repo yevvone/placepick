@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PlacePick</title>
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="app">
+  <header class="topbar">
+    <a class="brand" href="/"><img src="/img/logo.svg" alt="" width="28" height="28"> PlacePick</a>
+    <div class="weather-chip" id="weatherChip" hidden></div>
+    <div class="user">
+      <span id="userName"></span>
+      <button class="btn btn-ghost btn-sm" id="logoutBtn" type="button">로그아웃</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="panel">
+      <div class="notice" id="keyNotice" hidden></div>
+
+      <!-- 1. 추가하기 -->
+      <section class="card" aria-labelledby="addTitle">
+        <h2 id="addTitle">장소 저장하기</h2>
+        <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="캡처 이미지 올리기">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg>
+          <p><b>인스타 캡처를 붙여 넣거나</b> 여기로 끌어다 놓으세요</p>
+          <p class="muted small">Ctrl+V · 클릭해서 고르기 · 모바일은 탭해서 사진 선택</p>
+          <input type="file" id="fileInput" accept="image/*" hidden>
+        </div>
+
+        <form class="row" id="linkForm">
+          <input id="linkInput" type="text" inputmode="url" placeholder="인스타·블로그 링크 붙여넣기" aria-label="링크">
+          <button class="btn btn-primary" type="submit">저장</button>
+        </form>
+        <details class="more">
+          <summary>링크가 안 되면? 가게 이름으로 찾기</summary>
+          <form class="row" id="searchForm">
+            <input id="searchInput" type="text" placeholder="예: 성수 온니앙" aria-label="가게 이름">
+            <button class="btn" type="submit">검색</button>
+          </form>
+        </details>
+
+        <div id="captureStatus" class="status" aria-live="polite"></div>
+      </section>
+
+      <!-- 2. 추천 -->
+      <section class="card" aria-labelledby="recTitle">
+        <div class="card-head">
+          <h2 id="recTitle">지금 가기 좋은 곳</h2>
+          <button class="btn btn-sm" id="recBtn" type="button">내 위치로 추천</button>
+        </div>
+        <p class="muted small" id="recMeta">위치와 날씨, 시간대를 보고 저장해 둔 곳 중에서 골라 드려요.</p>
+        <ol class="rec-list" id="recList"></ol>
+      </section>
+
+      <!-- 3. 내 장소 -->
+      <section class="card" aria-labelledby="listTitle">
+        <div class="card-head">
+          <h2 id="listTitle">내 장소 <span class="count" id="placeCount"></span></h2>
+          <select id="sortSelect" aria-label="정렬">
+            <option value="new">최신순</option>
+            <option value="old">오래된순</option>
+            <option value="name">이름순</option>
+            <option value="near">가까운순</option>
+          </select>
+        </div>
+        <div class="chips" role="radiogroup" aria-label="필터">
+          <button type="button" class="chip" data-filter="all" aria-pressed="true">전체</button>
+          <button type="button" class="chip" data-filter="todo" aria-pressed="false">안 가본 곳</button>
+          <button type="button" class="chip" data-filter="done" aria-pressed="false">가본 곳</button>
+        </div>
+        <ul class="place-list" id="placeList"></ul>
+        <p class="empty" id="emptyList" hidden>아직 저장한 곳이 없어요. 위에 캡처나 링크를 붙여 넣어 보세요.</p>
+      </section>
+    </aside>
+
+    <main class="map-wrap">
+      <div id="map" class="map" aria-label="지도"></div>
+      <div class="map-fallback" id="mapFallback" hidden>
+        <p><b>지도를 불러오지 못했어요.</b></p>
+        <p class="muted small">.env 의 NAVER_MAP_CLIENT_ID 와 네이버 클라우드의 서비스 URL 설정을 확인해 주세요. 목록과 추천은 그대로 쓸 수 있어요.</p>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlacePick 로그인</title>
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="auth-page">
+  <main class="auth-card">
+    <a class="brand brand-lg" href="/"><img src="/img/logo.svg" alt="" width="36" height="36"> PlacePick</a>
+    <p class="auth-sub">저장만 하고 못 간 그곳, 이번엔 가 봐요.</p>
+
+    <div class="seg" role="tablist">
+      <button type="button" role="tab" data-mode="login">로그인</button>
+      <button type="button" role="tab" data-mode="register">회원가입</button>
+    </div>
+
+    <form id="authForm" novalidate>
+      <label>이메일<input name="email" type="email" autocomplete="email" required></label>
+      <label class="only-register">닉네임<input name="nickname" maxlength="20" autocomplete="nickname"></label>
+      <label>비밀번호<input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
+      <p class="form-error" id="formError" role="alert"></p>
+      <button class="btn btn-primary btn-block" type="submit" id="submitBtn">로그인</button>
+    </form>
+  </main>
+  <script src="/js/login.js"></script>
+</body>
+</html>
