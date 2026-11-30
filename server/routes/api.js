@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const config = require('../config');
 const naver = require('../services/naver');
-const weather = require('../services/weather');
+const weatherService = require('../services/weather');
 const scrape = require('../services/scrape');
 const { findBestPlace } = require('../services/matcher');
 const { recommend } = require('../services/recommend');
@@ -30,7 +30,7 @@ function toSavable(c, extra = {}) {
   };
 }
 
-function apiRouter({ places, ocr, search = naver.localSearch }) {
+function apiRouter({ places, ocr, search = naver.localSearch, weather = weatherService }) {
   const r = express.Router();
 
   // 프론트가 쓰는 공개 설정 (지도 Client ID 는 원래 브라우저에 노출되는 값이에요)

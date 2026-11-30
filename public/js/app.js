@@ -6,14 +6,12 @@
   const state = {
     places: [],
     filter: 'all',
+    recById: new Map(),
+    sheetId: null,
     sort: 'new',
     myLoc: null,
     activeId: null,
-    map: null,
-    markers: new Map(),
-    meMarker: null,
-    infoWindow: null,
-  };
+      };
 
   // ───────────── 공통 ─────────────
   async function api(path, options = {}) {
@@ -38,84 +36,34 @@
 
   const isUrl = (s) => /^https?:\/\/\S+$/i.test((s || '').trim());
 
-  // ───────────── 지도 ─────────────
-  function loadNaverMaps(clientId) {
-    return new Promise((resolve, reject) => {
-      if (!clientId) return reject(new Error('no key'));
-      if (window.naver?.maps) return resolve();
-      window.navermap_authFailure = () => reject(new Error('auth'));
-      const s = document.createElement('script');
-      s.src = `https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${encodeURIComponent(clientId)}`;
-      s.onload = () => (window.naver?.maps ? resolve() : reject(new Error('load')));
-      s.onerror = () => reject(new Error('load'));
-      document.head.appendChild(s);
-    });
-  }
-
-  function initMap() {
-    const { maps } = window.naver;
-    state.map = new maps.Map('map', {
-      center: new maps.LatLng(37.5665, 126.978),
-      zoom: 12,
-      zoomControl: true,
-      zoomControlOptions: { position: maps.Position.TOP_RIGHT },
-    });
-    state.infoWindow = new maps.InfoWindow({ borderWidth: 0, backgroundColor: 'transparent', disableAnchor: false, anchorColor: '#fff' });
-  }
-
-  const pinHtml = (p) => `<div class="pin${p.visited ? ' visited' : ''}${p.id === state.activeId ? ' active' : ''}" title="${esc(p.name)}"></div>`;
-
+  // ───────────── 지도 (public/js/map.js) ─────────────
   function syncMarkers({ fit = false } = {}) {
-    if (!state.map) return;
-    const { maps } = window.naver;
-    const alive = new Set();
-    for (const p of state.places) {
-      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
-      alive.add(p.id);
-      let m = state.markers.get(p.id);
-      const icon = { content: pinHtml(p), anchor: new maps.Point(12, 30) };
-      if (!m) {
-        m = new maps.Marker({ position: new maps.LatLng(p.lat, p.lng), map: state.map, icon, title: p.name });
-        maps.Event.addListener(m, 'click', () => focusPlace(p.id, { scrollList: true }));
-        state.markers.set(p.id, m);
-      } else {
-        m.setIcon(icon);
-      }
-    }
-    for (const [id, m] of state.markers) {
-      if (!alive.has(id)) { m.setMap(null); state.markers.delete(id); }
-    }
-    if (fit && alive.size) {
-      const pts = state.places.filter((p) => alive.has(p.id));
-      if (pts.length === 1) { state.map.setCenter(new maps.LatLng(pts[0].lat, pts[0].lng)); state.map.setZoom(15); } else {
-        const b = new maps.LatLngBounds(new maps.LatLng(pts[0].lat, pts[0].lng), new maps.LatLng(pts[0].lat, pts[0].lng));
-        pts.forEach((p) => b.extend(new maps.LatLng(p.lat, p.lng)));
-        state.map.fitBounds(b, { top: 40, right: 40, bottom: 40, left: 40 });
-      }
-    }
+    window.PPMap.sync(state.places, state.activeId, (id) => { focusPlace(id); openSheet(id, state.recById.get(id)); }, { fit });
   }
 
   function focusPlace(id, { scrollList = false } = {}) {
     state.activeId = id;
-    const p = state.places.find((x) => x.id === id);
     renderList();
     syncMarkers();
     if (scrollList) document.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    if (!p || !state.map) return;
-    const { maps } = window.naver;
-    const pos = new maps.LatLng(p.lat, p.lng);
-    state.map.panTo(pos);
-    if (state.map.getZoom() < 15) state.map.setZoom(15);
-    state.infoWindow.setContent(`<div class="iw"><b>${esc(p.name)}</b>${esc(p.category || '')}<br><span style="color:#6d6880">${esc(p.address || '')}</span></div>`);
-    state.infoWindow.open(state.map, state.markers.get(id));
+    const p = state.places.find((x) => x.id === id);
+    if (p) window.PPMap.focus(p);
   }
 
   function showMe() {
-    if (!state.map || !state.myLoc) return;
-    const { maps } = window.naver;
-    const pos = new maps.LatLng(state.myLoc.lat, state.myLoc.lng);
-    if (!state.meMarker) state.meMarker = new maps.Marker({ position: pos, map: state.map, icon: { content: '<div class="me-dot"></div>', anchor: new maps.Point(9, 9) }, zIndex: 1000 });
-    else state.meMarker.setPosition(pos);
+    if (state.myLoc) window.PPMap.showMe(state.myLoc);
+  }
+
+  function onMapProvider(name, reason) {
+    const note = $('#mapNote');
+    if (name === 'none') { $('#mapFallback').hidden = false; note.hidden = true; return; }
+    $('#mapFallback').hidden = true;
+    if (name === 'osm') {
+      note.hidden = false;
+      note.textContent = reason === 'naver_auth'
+        ? '네이버 지도 인증에 실패해서 기본 지도로 보여드려요 (네이버 클라우드에서 서비스 URL에 http://localhost:3000 을 추가해 주세요)'
+        : '네이버 지도 대신 기본 지도로 보여드려요';
+    } else note.hidden = true;
   }
 
   // ───────────── 내 장소 목록 ─────────────
@@ -141,14 +89,17 @@
   function renderList() {
     const list = visiblePlaces();
     const todo = state.places.filter((p) => !p.visited).length;
-    $('#placeCount').textContent = state.places.length ? `${state.places.length}곳 · 안 가본 곳 ${todo}` : '';
+    $('#placeCount').textContent = '';
+    setCount('all', state.places.length);
+    setCount('todo', todo);
+    setCount('done', state.places.length - todo);
     $('#emptyList').hidden = state.places.length > 0;
     $('#placeList').innerHTML = list.map((p) => {
       const dist = state.myLoc && Number.isFinite(p.lat) ? ` · ${fmtKm(distanceKm(state.myLoc, p))}` : '';
       const sub = [p.category, p.region].filter(Boolean).join(' · ') + dist;
       return `<li class="place${p.visited ? ' visited' : ''}${p.id === state.activeId ? ' active' : ''}" data-id="${p.id}">
         <input type="checkbox" class="visit" ${p.visited ? 'checked' : ''} aria-label="${esc(p.name)} 가 봤어요" title="가 봤어요">
-        <div class="body"><div class="name">${esc(p.name)}</div><div class="sub">${esc(sub || p.address || '')}</div></div>
+        <div class="body"><div class="name">${esc(p.name)}${isNew(p) ? '<span class="badge new">NEW</span>' : ''}</div><div class="sub">${esc(sub || p.address || '')}</div></div>
         <div class="tools">
           ${p.sourceUrl ? `<a class="icon-btn" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener" title="원본 게시물">원본</a>` : ''}
           ${p.link ? `<a class="icon-btn" href="${esc(p.link)}" target="_blank" rel="noopener" title="가게 정보">정보</a>` : ''}
@@ -157,6 +108,20 @@
       </li>`;
     }).join('');
     if (state.places.length && !list.length) $('#placeList').innerHTML = '<li class="empty">이 조건에 맞는 곳이 없어요.</li>';
+  }
+
+  const isNew = (p) => !p.visited && Date.now() - Date.parse(p.createdAt || 0) < 24 * 3600 * 1000;
+
+  function setCount(key, n) {
+    const el = document.querySelector(`[data-count="${key}"]`);
+    if (!el) return;
+    const text = n ? String(n) : '';
+    if (el.textContent !== text) {
+      el.textContent = text;
+      el.classList.remove('bump');
+      void el.offsetWidth; // 애니메이션 다시 시작
+      el.classList.add('bump');
+    }
   }
 
   async function loadPlaces({ fit = false } = {}) {
@@ -171,6 +136,14 @@
     if (i >= 0) state.places[i] = place; else state.places.unshift(place);
     renderList();
     syncMarkers();
+    refreshRecommendationsSoon();
+  }
+
+  // 저장·삭제·방문 체크가 바뀌면 추천도 다시 계산해요.
+  let recTimer;
+  function refreshRecommendationsSoon() {
+    clearTimeout(recTimer);
+    recTimer = setTimeout(() => loadRecommendations({ askLocation: false }), 300);
   }
 
   $('#placeList').addEventListener('click', async (e) => {
@@ -190,10 +163,10 @@
       if (!confirm(`'${p?.name}'을(를) 삭제할까요?`)) return;
       await api(`/api/places/${id}`, { method: 'DELETE' });
       state.places = state.places.filter((x) => x.id !== id);
-      renderList(); syncMarkers();
+      renderList(); syncMarkers(); refreshRecommendationsSoon();
       return;
     }
-    if (e.target.closest('.body')) focusPlace(id);
+    if (e.target.closest('.body')) { focusPlace(id); openSheet(id); }
   });
 
   document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
@@ -331,6 +304,110 @@
     } finally { drop.classList.remove('busy'); }
   });
 
+  // ───────────── 장소 상세 (바텀시트 / 모달) ─────────────
+  const sheet = $('#sheet');
+  const backdrop = $('#sheetBackdrop');
+  let lastFocus = null;
+
+  function sheetBadges(p, rec) {
+    const b = [];
+    if (isNew(p)) b.push('<span class="badge new">NEW</span>');
+    b.push(p.visited ? '<span class="badge done">✓ 가 본 곳</span>' : '<span class="badge todo">♥ 안 가본 곳</span>');
+    const days = Math.floor((Date.now() - Date.parse(p.createdAt || Date.now())) / 86400000);
+    if (!p.visited && days >= 7) b.push(`<span class="badge">저장 ${days}일째</span>`);
+    if (state.myLoc && Number.isFinite(p.lat)) b.push(`<span class="badge near">📍 ${fmtKm(distanceKm(state.myLoc, p))}</span>`);
+    (rec?.reasons || []).filter((r) => /비|눈|날씨|더운|추운/.test(r)).forEach((r) => b.push(`<span class="badge weather">☂ ${esc(r)}</span>`));
+    return b.map((h, i) => h.replace('class="badge', `style="animation-delay:${i * 60}ms" class="badge`)).join('');
+  }
+
+  function openSheet(id, rec) {
+    const p = state.places.find((x) => x.id === id);
+    if (!p) return;
+    state.sheetId = id;
+    $('#sheetBadges').innerHTML = sheetBadges(p, rec);
+    $('#sheetTitle').textContent = p.name;
+    $('#sheetSub').textContent = [p.category, p.region].filter(Boolean).join(' · ');
+    $('#sheetAddr').textContent = p.address || '';
+    $('#sheetVisited').checked = !!p.visited;
+    $('#sheetMemo').value = p.memo || '';
+    const q = encodeURIComponent(`${p.name} ${p.address || ''}`.trim());
+    $('#sheetActions').innerHTML = [
+      `<a class="btn btn-primary" href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도·길찾기</a>`,
+      p.sourceUrl ? `<a class="btn" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">원본 게시물</a>` : '',
+      p.phone ? `<a class="btn" href="tel:${esc(p.phone)}">전화하기</a>` : '',
+      '<button type="button" class="btn danger" id="sheetDelete">삭제</button>',
+    ].join('');
+    if (!sheet.hidden) return;
+    lastFocus = document.activeElement;
+    sheet.hidden = false;
+    backdrop.hidden = false;
+    sheet.style.transform = '';
+    requestAnimationFrame(() => { sheet.classList.add('open'); backdrop.classList.add('open'); });
+    $('#sheetClose').focus({ preventScroll: true });
+  }
+
+  function closeSheet() {
+    if (sheet.hidden) return;
+    saveMemo();
+    sheet.classList.remove('open');
+    backdrop.classList.remove('open');
+    sheet.style.transform = '';
+    setTimeout(() => { sheet.hidden = true; backdrop.hidden = true; }, 260);
+    state.sheetId = null;
+    lastFocus?.focus?.({ preventScroll: true });
+  }
+
+  async function saveMemo() {
+    const p = state.places.find((x) => x.id === state.sheetId);
+    const memo = $('#sheetMemo').value.trim();
+    if (!p || (p.memo || '') === memo) return;
+    try {
+      const { place } = await api(`/api/places/${p.id}`, { method: 'PATCH', body: JSON.stringify({ memo }) });
+      upsertLocal(place);
+      toast('메모를 저장했어요');
+    } catch (err) { toast(err.message); }
+  }
+
+  $('#sheetClose').addEventListener('click', closeSheet);
+  backdrop.addEventListener('click', closeSheet);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+  $('#sheetMemo').addEventListener('blur', saveMemo);
+  $('#sheetVisited').addEventListener('change', async (e) => {
+    const id = state.sheetId;
+    try {
+      const { place } = await api(`/api/places/${id}`, { method: 'PATCH', body: JSON.stringify({ visited: e.target.checked }) });
+      upsertLocal(place);
+      $('#sheetBadges').innerHTML = sheetBadges(place, state.recById.get(id));
+      toast(place.visited ? '가 본 곳으로 표시했어요 🎉' : '안 가본 곳으로 되돌렸어요');
+    } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
+  });
+  $('#sheetActions').addEventListener('click', async (e) => {
+    if (e.target.id !== 'sheetDelete') return;
+    const id = state.sheetId;
+    const p = state.places.find((x) => x.id === id);
+    if (!confirm(`'${p?.name}'을(를) 삭제할까요?`)) return;
+    await api(`/api/places/${id}`, { method: 'DELETE' });
+    state.places = state.places.filter((x) => x.id !== id);
+    renderList(); syncMarkers(); refreshRecommendationsSoon();
+    closeSheet();
+  });
+
+  // 모바일: 손잡이 쪽을 아래로 끌어내리면 닫혀요.
+  let dragY = null;
+  sheet.addEventListener('touchstart', (e) => { if (sheet.scrollTop <= 0) dragY = e.touches[0].clientY; }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (dragY === null) return;
+    const dy = e.touches[0].clientY - dragY;
+    if (dy > 0) { sheet.style.transition = 'none'; sheet.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  sheet.addEventListener('touchend', (e) => {
+    if (dragY === null) return;
+    const dy = e.changedTouches[0].clientY - dragY;
+    dragY = null;
+    sheet.style.transition = '';
+    if (dy > 90) closeSheet(); else sheet.style.transform = '';
+  });
+
   // ───────────── 날씨 / 추천 ─────────────
   function renderWeather(w) {
     const chip = $('#weatherChip');
@@ -369,11 +446,12 @@
       if (data.widened) parts.push('근처 5km 안에는 없어서 가까운 순으로 보여드려요');
       if (locNote) parts.push(locNote);
       $('#recMeta').textContent = parts.join(' · ');
+      state.recById = new Map(data.items.map((it) => [it.place.id, it]));
       $('#recList').innerHTML = data.items.length ? data.items.map((it, i) => `<li class="rec" data-id="${it.place.id}">
           <span class="rank">${i + 1}</span>
           <div><div class="name">${esc(it.place.name)}</div><div class="sub">${esc([it.place.category, it.place.region].filter(Boolean).join(' · '))}</div>
           <div>${it.reasons.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div></div>
-        </li>`).join('') : '<li class="empty">추천할 곳이 아직 없어요. 먼저 장소를 저장해 주세요.</li>';
+        </li>`).join('') : `<li class="empty">${state.places.length ? '저장한 곳에 위치 정보가 없어서 추천할 수 없어요. 이름으로 다시 검색해 저장해 주세요.' : '추천할 곳이 아직 없어요. 먼저 장소를 저장해 주세요.'}</li>`;
       if (state.sort === 'near') renderList();
     } catch (err) {
       $('#recMeta').textContent = err.message;
@@ -382,7 +460,10 @@
   $('#recBtn').addEventListener('click', () => loadRecommendations());
   $('#recList').addEventListener('click', (e) => {
     const li = e.target.closest('.rec');
-    if (li) focusPlace(Number(li.dataset.id), { scrollList: true });
+    if (!li) return;
+    const id = Number(li.dataset.id);
+    focusPlace(id, { scrollList: true });
+    openSheet(id, state.recById.get(id));
   });
 
   // ───────────── 시작 ─────────────
@@ -402,13 +483,10 @@
       $('#keyNotice').hidden = false;
       $('#keyNotice').innerHTML = `<b>아직 설정 안 된 키가 있어요.</b> .env 에 넣어 주세요.<br>${cfg.missing.map(esc).join('<br>')}`;
     }
-    try {
-      await loadNaverMaps(cfg.naverMapClientId);
-      initMap();
-    } catch {
-      $('#mapFallback').hidden = false;
-    }
-    await loadPlaces({ fit: true });
+    await Promise.all([
+      window.PPMap.init($('#map'), cfg.naverMapClientId, onMapProvider),
+      loadPlaces({ fit: true }),
+    ]);
     // 위치 권한을 이미 줬다면 바로 추천, 아니면 버튼을 누를 때 물어봐요.
     const perm = await navigator.permissions?.query({ name: 'geolocation' }).catch(() => null);
     loadRecommendations({ askLocation: perm?.state === 'granted' });

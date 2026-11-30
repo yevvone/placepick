@@ -43,6 +43,7 @@ function createApp(db, opts = {}) {
     places: placesRepo(db),
     ocr: opts.ocr || require('./services/ocr'),
     search: opts.search,
+    weather: opts.weather,
   }));
   app.use('/api', apiErrorHandler);
   app.use('/auth', apiErrorHandler);
