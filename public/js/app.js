@@ -6,6 +6,9 @@
   const state = {
     places: [],
     filter: 'all',
+    mapFilter: 'all',
+    screen: null,
+    user: null,
     recById: new Map(),
     sheetId: null,
     sort: 'new',
@@ -38,7 +41,8 @@
 
   // ───────────── 지도 (public/js/map.js) ─────────────
   function syncMarkers({ fit = false } = {}) {
-    window.PPMap.sync(state.places, state.activeId, (id) => { focusPlace(id); openSheet(id, state.recById.get(id)); }, { fit });
+    const shown = state.mapFilter === 'todo' ? state.places.filter((p) => !p.visited || p.id === state.activeId) : state.places;
+    window.PPMap.sync(shown, state.activeId, (id) => { focusPlace(id); openSheet(id, state.recById.get(id)); }, { fit });
   }
 
   function focusPlace(id, { scrollList = false } = {}) {
@@ -93,6 +97,10 @@
     setCount('all', state.places.length);
     setCount('todo', todo);
     setCount('done', state.places.length - todo);
+    setCount('todo-tab', todo);
+    $('#statAll').textContent = state.places.length;
+    $('#statTodo').textContent = todo;
+    $('#statDone').textContent = state.places.length - todo;
     $('#emptyList').hidden = state.places.length > 0;
     $('#placeList').innerHTML = list.map((p) => {
       const dist = state.myLoc && Number.isFinite(p.lat) ? ` · ${fmtKm(distanceKm(state.myLoc, p))}` : '';
@@ -205,7 +213,7 @@
         const { place } = await api('/api/places', { method: 'POST', body: JSON.stringify({ ...c, sourceUrl }) });
         upsertLocal(place);
         focusPlace(place.id, { scrollList: true });
-        statusEl.innerHTML = `<div class="result ok"><div class="title">'${esc(place.name)}' 저장했어요</div></div>`;
+        statusEl.innerHTML = `<div class="result ok"><div class="title">'${esc(place.name)}' 저장했어요</div><div class="actions"><a class="btn btn-sm btn-primary" href="#/map?place=${place.id}">지도에서 보기</a></div></div>`;
       } catch (err) { toast(err.message); b.disabled = false; }
     }));
   }
@@ -221,6 +229,7 @@
         <div class="title">📍 ${esc(p.name)} ${data.created ? '저장했어요' : '이미 저장돼 있어서 정보를 갱신했어요'}</div>
         <div class="small muted">${esc(p.address || '')}</div>
         ${(data.reasons || []).map((r) => `<span class="tag">${esc(r)}</span>`).join('')}
+        <div class="actions"><a class="btn btn-sm btn-primary" href="#/map?place=${p.id}">지도에서 보기</a><button type="button" class="btn btn-sm" data-open="${p.id}">상세·메모</button></div>
         ${alts.length ? `<details class="more"><summary>여기가 아니에요</summary>${candidateList(alts, src)}</details>` : ''}
       </div>`;
       if (alts.length) bindPicks(alts, src, p.id);
@@ -273,10 +282,11 @@
     const target = e.target;
     const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
     const file = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile();
-    if (file) { e.preventDefault(); captureImage(file); return; }
+    if (file) { e.preventDefault(); go('add'); captureImage(file); return; }
     const text = e.clipboardData?.getData('text') || '';
     if (isUrl(text) && (!inField || target.id === 'linkInput')) {
       e.preventDefault();
+      go('add');
       $('#linkInput').value = text.trim();
       captureUrl(text);
     }
@@ -308,6 +318,7 @@
   const sheet = $('#sheet');
   const backdrop = $('#sheetBackdrop');
   let lastFocus = null;
+  let sheetHideTimer;
 
   function sheetBadges(p, rec) {
     const b = [];
@@ -332,13 +343,15 @@
     $('#sheetMemo').value = p.memo || '';
     const q = encodeURIComponent(`${p.name} ${p.address || ''}`.trim());
     $('#sheetActions').innerHTML = [
+      state.screen !== 'map' ? `<a class="btn" href="#/map?place=${p.id}">지도에서 보기</a>` : '',
       `<a class="btn btn-primary" href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도·길찾기</a>`,
       p.sourceUrl ? `<a class="btn" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener">원본 게시물</a>` : '',
       p.phone ? `<a class="btn" href="tel:${esc(p.phone)}">전화하기</a>` : '',
       '<button type="button" class="btn danger" id="sheetDelete">삭제</button>',
     ].join('');
-    if (!sheet.hidden) return;
-    lastFocus = document.activeElement;
+    clearTimeout(sheetHideTimer);
+    if (!sheet.hidden && sheet.classList.contains('open')) return;
+    if (sheet.hidden) lastFocus = document.activeElement;
     sheet.hidden = false;
     backdrop.hidden = false;
     sheet.style.transform = '';
@@ -347,12 +360,12 @@
   }
 
   function closeSheet() {
-    if (sheet.hidden) return;
+    if (sheet.hidden || !sheet.classList.contains('open')) return;
     saveMemo();
     sheet.classList.remove('open');
     backdrop.classList.remove('open');
     sheet.style.transform = '';
-    setTimeout(() => { sheet.hidden = true; backdrop.hidden = true; }, 260);
+    sheetHideTimer = setTimeout(() => { sheet.hidden = true; backdrop.hidden = true; }, 260);
     state.sheetId = null;
     lastFocus?.focus?.({ preventScroll: true });
   }
@@ -410,6 +423,7 @@
 
   // ───────────── 날씨 / 추천 ─────────────
   function renderWeather(w) {
+    $('#heroWeather').innerHTML = w ? `${w.icon ? `<img src="${esc(w.icon)}" alt="">` : ''}<span>${esc(w.location || '')} ${w.tempC}° · ${esc(w.text)}</span>` : '';
     const chip = $('#weatherChip');
     if (!w) { chip.hidden = true; return; }
     chip.hidden = false;
@@ -466,6 +480,74 @@
     openSheet(id, state.recById.get(id));
   });
 
+  // ───────────── 화면 전환 (#/home, #/map, #/add, #/list) ─────────────
+  const SCREENS = ['home', 'map', 'add', 'list'];
+  const TITLES = { home: 'PlacePick', map: '지도', add: '장소 저장하기', list: '내 장소' };
+
+  function parseHash() {
+    const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+    return { name: SCREENS.includes(path) ? path : 'home', params: new URLSearchParams(query) };
+  }
+
+  function go(name, params) {
+    const hash = `#/${name}${params ? `?${params}` : ''}`;
+    if (location.hash !== hash) location.hash = hash; else route();
+  }
+
+  function route() {
+    const { name, params } = parseHash();
+    const prev = state.screen;
+    const from = prev ? document.querySelector(`[data-screen="${prev}"]`) : null;
+    const to = document.querySelector(`[data-screen="${name}"]`);
+    if (prev !== name) {
+      const dir = !prev ? 'up' : name === 'add' ? 'up' : SCREENS.indexOf(name) > SCREENS.indexOf(prev) ? 'right' : 'left';
+      if (from) {
+        from.classList.remove('active', 'enter-right', 'enter-left', 'enter-up', 'animating');
+        from.classList.add('leave');
+        setTimeout(() => from.classList.remove('leave'), 220);
+      }
+      to.classList.remove('leave', 'enter-right', 'enter-left', 'enter-up', 'animating');
+      void to.offsetWidth;
+      to.classList.add('active', `enter-${dir}`, 'animating');
+      setTimeout(() => to.classList.remove(`enter-${dir}`, 'animating'), 450);
+      state.screen = name;
+      document.querySelectorAll('.tabbar a').forEach((a) => {
+        const on = a.dataset.tab === name;
+        a.classList.toggle('active', on);
+        if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      });
+      $('#screenTitle').textContent = TITLES[name];
+      $('#backBtn').hidden = name === 'home';
+      closeSheet();
+    }
+    if (name === 'map') {
+      setTimeout(() => window.PPMap.resize(), 50);
+      const id = Number(params.get('place'));
+      if (id) setTimeout(() => { focusPlace(id); openSheet(id, state.recById.get(id)); }, 120);
+    }
+    if (name === 'list' && params.get('filter')) {
+      const b = document.querySelector(`[data-filter="${params.get('filter')}"]`);
+      if (b) b.click();
+    }
+    if (name === 'add') setTimeout(() => { if (matchMedia('(hover: hover)').matches) $('#linkInput').focus({ preventScroll: true }); }, 300);
+  }
+
+  window.addEventListener('hashchange', route);
+  $('#backBtn').addEventListener('click', () => (history.length > 1 ? history.back() : go('home')));
+
+  document.querySelectorAll('[data-mapfilter]').forEach((b) => b.addEventListener('click', () => {
+    state.mapFilter = b.dataset.mapfilter;
+    document.querySelectorAll('[data-mapfilter]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    syncMarkers({ fit: true });
+  }));
+  $('#locBtn').addEventListener('click', async () => {
+    try { const loc = await locate(); window.PPMap.center(loc); } catch (err) { toast(err.message); }
+  });
+  $('#captureStatus').addEventListener('click', (e) => {
+    const id = Number(e.target.dataset?.open);
+    if (id) openSheet(id);
+  });
+
   // ───────────── 시작 ─────────────
   $('#logoutBtn').addEventListener('click', async () => {
     await fetch('/auth/logout', { method: 'POST' });
@@ -473,10 +555,15 @@
   });
 
   async function start() {
+    route();
     const me = await fetch('/auth/me');
     if (!me.ok) { location.replace('/login'); return; }
     const { user } = await me.json();
+    state.user = user;
     $('#userName').textContent = `${user.nickname}님`;
+    const h = new Date().getHours();
+    const greet = h < 11 ? '좋은 아침이에요' : h < 17 ? '좋은 오후예요' : '좋은 저녁이에요';
+    $('#heroHi').textContent = `${user.nickname}님, ${greet}! 오늘은 어디 가 볼까요?`;
 
     const cfg = await api('/api/config');
     if (cfg.missing?.length) {

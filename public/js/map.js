@@ -63,6 +63,8 @@ window.PPMap = (() => {
         if (map.getZoom() < 15) map.setZoom(15);
 
       },
+      center(loc) { map.setCenter(new maps.LatLng(loc.lat, loc.lng)); if (map.getZoom() < 14) map.setZoom(14); },
+      resize() { maps.Event.trigger(map, 'resize'); },
       showMe(loc) {
         const pos = new maps.LatLng(loc.lat, loc.lng);
         if (!me) me = new maps.Marker({ position: pos, map, icon: { content: '<div class="me-dot"></div>', anchor: new maps.Point(9, 9) }, zIndex: 1000 });
@@ -83,7 +85,8 @@ window.PPMap = (() => {
     }
     const L = window.L;
     el.innerHTML = '';
-    const map = L.map(el, { zoomControl: true }).setView([SEOUL.lat, SEOUL.lng], 12);
+    const map = L.map(el, { zoomControl: false }).setView([SEOUL.lat, SEOUL.lng], 12);
+    L.control.zoom({ position: 'topright' }).addTo(map);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
@@ -119,7 +122,8 @@ window.PPMap = (() => {
         if (!me) me = L.marker([loc.lat, loc.lng], { icon: L.divIcon({ html: '<div class="me-dot"></div>', className: 'pin-wrap', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 1000 }).addTo(map);
         else me.setLatLng([loc.lat, loc.lng]);
       },
-      invalidate() { map.invalidateSize(); },
+      center(loc) { map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), 14)); },
+      resize() { map.invalidateSize(); },
       destroy() { map.remove(); },
     };
   }
@@ -170,5 +174,7 @@ window.PPMap = (() => {
     },
     focus(p) { if (impl && Number.isFinite(p?.lat)) impl.focus(p); },
     showMe(loc) { last.me = loc; if (impl) impl.showMe(loc); },
+    center(loc) { impl?.center(loc); },
+    resize() { impl?.resize?.(); },
   };
 })();

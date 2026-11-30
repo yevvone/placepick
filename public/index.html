@@ -9,7 +9,8 @@
 </head>
 <body class="app">
   <header class="topbar">
-    <a class="brand" href="/"><img src="/img/logo.svg" alt="" width="28" height="28"> PlacePick</a>
+    <button type="button" class="back-btn icon-btn" id="backBtn" aria-label="뒤로" hidden>‹</button>
+    <a class="brand" href="#/home"><img src="/img/logo.svg" alt="" width="28" height="28"> <span id="screenTitle">PlacePick</span></a>
     <div class="weather-chip" id="weatherChip" hidden></div>
     <div class="user">
       <span id="userName"></span>
@@ -17,75 +18,113 @@
     </div>
   </header>
 
-  <div class="layout">
-    <aside class="panel">
-      <div class="notice" id="keyNotice" hidden></div>
-
-      <!-- 1. 추가하기 -->
-      <section class="card" aria-labelledby="addTitle">
-        <h2 id="addTitle">장소 저장하기</h2>
-        <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="캡처 이미지 올리기">
-          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg>
-          <p><b>인스타 캡처를 붙여 넣거나</b> 여기로 끌어다 놓으세요</p>
-          <p class="muted small">Ctrl+V · 클릭해서 고르기 · 모바일은 탭해서 사진 선택</p>
-          <input type="file" id="fileInput" accept="image/*" hidden>
+  <main class="screens" id="screens">
+    <!-- 홈: 인사 + 오늘의 추천 -->
+    <section class="screen" data-screen="home" aria-label="홈">
+      <div class="screen-inner">
+        <div class="notice" id="keyNotice" hidden></div>
+        <div class="hero">
+          <p class="hero-hi" id="heroHi">오늘은 어디 가 볼까요?</p>
+          <div class="hero-weather" id="heroWeather"></div>
+          <div class="stats">
+            <a class="stat" href="#/list?filter=all"><b id="statAll">0</b><span>저장한 곳</span></a>
+            <a class="stat hot" href="#/list?filter=todo"><b id="statTodo">0</b><span>안 가본 곳</span></a>
+            <a class="stat" href="#/list?filter=done"><b id="statDone">0</b><span>가 본 곳</span></a>
+          </div>
         </div>
 
-        <form class="row" id="linkForm">
-          <input id="linkInput" type="text" inputmode="url" placeholder="인스타·블로그 링크 붙여넣기" aria-label="링크">
-          <button class="btn btn-primary" type="submit">저장</button>
-        </form>
-        <details class="more">
-          <summary>링크가 안 되면? 가게 이름으로 찾기</summary>
-          <form class="row" id="searchForm">
-            <input id="searchInput" type="text" placeholder="예: 성수 온니앙" aria-label="가게 이름">
-            <button class="btn" type="submit">검색</button>
-          </form>
-        </details>
+        <section class="card" aria-labelledby="recTitle">
+          <div class="card-head">
+            <h2 id="recTitle">지금 가기 좋은 곳</h2>
+            <button class="btn btn-sm" id="recBtn" type="button">내 위치로 추천</button>
+          </div>
+          <p class="muted small" id="recMeta">위치와 날씨, 시간대를 보고 저장해 둔 곳 중에서 골라 드려요.</p>
+          <ol class="rec-list" id="recList"></ol>
+          <a class="btn btn-block" href="#/map">지도에서 전부 보기</a>
+        </section>
 
-        <div id="captureStatus" class="status" aria-live="polite"></div>
-      </section>
-
-      <!-- 2. 추천 -->
-      <section class="card" aria-labelledby="recTitle">
-        <div class="card-head">
-          <h2 id="recTitle">지금 가기 좋은 곳</h2>
-          <button class="btn btn-sm" id="recBtn" type="button">내 위치로 추천</button>
-        </div>
-        <p class="muted small" id="recMeta">위치와 날씨, 시간대를 보고 저장해 둔 곳 중에서 골라 드려요.</p>
-        <ol class="rec-list" id="recList"></ol>
-      </section>
-
-      <!-- 3. 내 장소 -->
-      <section class="card" aria-labelledby="listTitle">
-        <div class="card-head">
-          <h2 id="listTitle">내 장소 <span class="count" id="placeCount"></span></h2>
-          <select id="sortSelect" aria-label="정렬">
-            <option value="new">최신순</option>
-            <option value="old">오래된순</option>
-            <option value="name">이름순</option>
-            <option value="near">가까운순</option>
-          </select>
-        </div>
-        <div class="chips" role="radiogroup" aria-label="필터">
-          <button type="button" class="chip" data-filter="all" aria-pressed="true">전체 <span class="count-badge" data-count="all"></span></button>
-          <button type="button" class="chip" data-filter="todo" aria-pressed="false">안 가본 곳 <span class="count-badge hot" data-count="todo"></span></button>
-          <button type="button" class="chip" data-filter="done" aria-pressed="false">가본 곳 <span class="count-badge" data-count="done"></span></button>
-        </div>
-        <ul class="place-list" id="placeList"></ul>
-        <p class="empty" id="emptyList" hidden>아직 저장한 곳이 없어요. 위에 캡처나 링크를 붙여 넣어 보세요.</p>
-      </section>
-    </aside>
-
-    <main class="map-wrap">
-      <div id="map" class="map" aria-label="지도"></div>
-      <p class="map-note" id="mapNote" hidden></p>
-      <div class="map-fallback" id="mapFallback" hidden>
-        <p><b>지도를 불러오지 못했어요.</b></p>
-        <p class="muted small">인터넷 연결과 네이버 지도 키(NAVER_MAP_CLIENT_ID)를 확인해 주세요. 목록과 추천은 그대로 쓸 수 있어요.</p>
+        <a class="cta" href="#/add">
+          <span class="cta-plus">＋</span>
+          <span><b>새 장소 저장하기</b><br><span class="small">인스타 캡처나 링크를 붙여 넣으세요</span></span>
+        </a>
       </div>
-    </main>
-  </div>
+    </section>
+
+    <!-- 지도 -->
+    <section class="screen screen-map" data-screen="map" aria-label="지도">
+      <div class="map-wrap">
+        <div id="map" class="map" aria-label="지도"></div>
+        <div class="map-chips chips" role="group" aria-label="지도 필터">
+          <button type="button" class="chip" data-mapfilter="all" aria-pressed="true">전체</button>
+          <button type="button" class="chip" data-mapfilter="todo" aria-pressed="false">안 가본 곳</button>
+        </div>
+        <button type="button" class="fab-loc" id="locBtn" aria-label="내 위치"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
+        <p class="map-note" id="mapNote" hidden></p>
+        <div class="map-fallback" id="mapFallback" hidden>
+          <p><b>지도를 불러오지 못했어요.</b></p>
+          <p class="muted small">인터넷 연결과 네이버 지도 키(NAVER_MAP_CLIENT_ID)를 확인해 주세요. 목록과 추천은 그대로 쓸 수 있어요.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 저장하기 -->
+    <section class="screen" data-screen="add" aria-label="장소 저장하기">
+      <div class="screen-inner">
+        <section class="card" aria-labelledby="addTitle">
+          <h2 id="addTitle">장소 저장하기</h2>
+          <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="캡처 이미지 올리기">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg>
+            <p><b>인스타 캡처를 붙여 넣거나</b> 여기로 끌어다 놓으세요</p>
+            <p class="muted small">Ctrl+V · 클릭해서 고르기 · 모바일은 탭해서 사진 선택</p>
+            <input type="file" id="fileInput" accept="image/*" hidden>
+          </div>
+          <form class="row" id="linkForm">
+            <input id="linkInput" type="text" inputmode="url" placeholder="인스타·블로그 링크 붙여넣기" aria-label="링크">
+            <button class="btn btn-primary" type="submit">저장</button>
+          </form>
+          <details class="more">
+            <summary>링크가 안 되면? 가게 이름으로 찾기</summary>
+            <form class="row" id="searchForm">
+              <input id="searchInput" type="text" placeholder="예: 성수 온니앙" aria-label="가게 이름">
+              <button class="btn" type="submit">검색</button>
+            </form>
+          </details>
+          <div id="captureStatus" class="status" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 내 장소 -->
+    <section class="screen" data-screen="list" aria-label="내 장소">
+      <div class="screen-inner">
+        <section class="card" aria-labelledby="listTitle">
+          <div class="card-head">
+            <h2 id="listTitle">내 장소 <span class="count" id="placeCount"></span></h2>
+            <select id="sortSelect" aria-label="정렬">
+              <option value="new">최신순</option>
+              <option value="old">오래된순</option>
+              <option value="name">이름순</option>
+              <option value="near">가까운순</option>
+            </select>
+          </div>
+          <div class="chips" role="radiogroup" aria-label="필터">
+            <button type="button" class="chip" data-filter="all" aria-pressed="true">전체 <span class="count-badge" data-count="all"></span></button>
+            <button type="button" class="chip" data-filter="todo" aria-pressed="false">안 가본 곳 <span class="count-badge hot" data-count="todo"></span></button>
+            <button type="button" class="chip" data-filter="done" aria-pressed="false">가본 곳 <span class="count-badge" data-count="done"></span></button>
+          </div>
+          <ul class="place-list" id="placeList"></ul>
+          <p class="empty" id="emptyList" hidden>아직 저장한 곳이 없어요. <a href="#/add">첫 장소를 저장해 보세요.</a></p>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="화면 이동">
+    <a href="#/home" data-tab="home"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3.2 2.5 11h2.7v9h5.3v-6h3v6h5.3v-9h2.7L12 3.2z"/></svg><span>홈</span></a>
+    <a href="#/map" data-tab="map"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg><span>지도</span></a>
+    <a href="#/add" data-tab="add" class="tab-add" aria-label="저장하기"><span class="ti">＋</span></a>
+    <a href="#/list" data-tab="list"><svg class="ti" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 5h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 6h2v2H4zm4 0h12v2H8z"/></svg><span>내 장소</span><span class="count-badge hot tab-badge" data-count="todo-tab"></span></a>
+  </nav>
 
   <!-- 장소 상세: 모바일은 바텀시트, 데스크톱은 모달 -->
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
