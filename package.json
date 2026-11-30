@@ -1,16 +1,22 @@
 {
   "name": "placepick",
-  "version": "1.0.0",
-  "main": "server.js",
+  "version": "2.0.0",
+  "description": "인스타 캡처나 링크를 붙여 넣으면 장소를 지도에 저장하고, 위치와 날씨에 맞춰 저장한 곳을 추천해 주는 앱",
+  "main": "server/index.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "axios": "^1.11.0",
     "bcrypt": "^6.0.0",
     "cheerio": "^1.1.0",
-    "cors": "^2.8.5",
+    "dotenv": "^17.2.0",
     "express": "^5.1.0",
     "express-session": "^1.18.2",
     "jaro-winkler": "^0.2.8",
