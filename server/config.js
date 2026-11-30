@@ -2,7 +2,8 @@
 const path = require('path');
 const crypto = require('crypto');
 
-require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
+// .env 를 먼저 읽고, 예전에 쓰던 key.env 가 있으면 그것도 읽어요. (둘 다 git 에는 올라가지 않아요)
+require('dotenv').config({ path: [path.join(__dirname, '..', '.env'), path.join(__dirname, '..', 'key.env')], quiet: true });
 
 const ROOT = path.join(__dirname, '..');
 const env = process.env;
@@ -23,7 +24,8 @@ const config = {
   naver: {
     clientId: env.NAVER_CLIENT_ID || '',
     clientSecret: env.NAVER_CLIENT_SECRET || '',
-    mapClientId: env.NAVER_MAP_CLIENT_ID || '',
+    // 지도 Client ID 는 원래 브라우저에 그대로 보이는 공개 값이라, 예전에 쓰던 값을 기본으로 둡니다.
+    mapClientId: env.NAVER_MAP_CLIENT_ID || 'hk7y7c86pt',
   },
   weatherApiKey: env.WEATHERAPI_KEY || '',
 };

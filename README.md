@@ -27,7 +27,9 @@ Windows 에서는 `start.bat` 을 더블클릭해도 돼요.
 | `WEATHERAPI_KEY` | [weatherapi.com](https://www.weatherapi.com) 무료 가입 | 날씨 없이 위치·시간만으로 추천해요 |
 | `SESSION_SECRET` | 아무 긴 랜덤 문자열 | 서버를 껐다 켜면 로그인이 풀려요 |
 
-`.env` 와 `data/` 폴더(DB, 세션)는 git 에 올라가지 않아요. **키를 코드나 커밋에 넣지 마세요.**
+예전에 쓰던 `key.env` 가 프로젝트 폴더에 있으면 그대로 읽으니, 키를 다시 옮길 필요는 없어요. 지도 Client ID 는 예전 값이 기본으로 들어가 있어요.
+
+`.env`, `key.env`, `data/` 폴더(DB, 세션)는 git 에 올라가지 않아요. **키를 코드나 커밋에 넣지 마세요.**
 
 ### 예전 데이터 이어 쓰기
 
