@@ -11,7 +11,7 @@ async function boot() {
     ? [{ name: '온니앙 성수', address: '서울 성동구 연무장길 45', category: '음식점>카페,디저트', phone: '', link: '', lat: 37.543, lng: 127.056 }]
     : []);
   const fakeOcr = { recognize: async () => '📍온니앙 성수\n서울 성동구 연무장길 45' };
-  const app = createApp(db, { sessionStore: new session.MemoryStore(), search: fakeSearch, ocr: fakeOcr });
+  const app = createApp(db, { sessionStore: new session.MemoryStore(), search: fakeSearch, ocr: fakeOcr, weather: { current: async () => null } });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
   let cookie = '';
