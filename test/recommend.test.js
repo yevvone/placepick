@@ -47,3 +47,29 @@ test('업종 분류', () => {
   assert.ok(placeKind({ category: '카페,디저트' }).indoor);
   assert.ok(placeKind({ category: '공원' }).outdoor);
 });
+
+test('메모·게시물 맥락을 반영한다', () => {
+  const rainy = { kind: classify({ condition: { code: 1189, text: '비' }, temp_c: 12, is_day: 1 }) };
+  const list = [
+    { id: 10, name: '카페A', category: '카페', lat: 37.5446, lng: 127.0560, visited: false, createdAt: '2026-11-29T00:00:00Z' },
+    { id: 11, name: '카페B', category: '카페', lat: 37.5446, lng: 127.0560, visited: false, createdAt: '2026-11-29T00:00:00Z', memo: '비 오는 날 꼭 가기' },
+  ];
+  const r = recommend(list, { ...here, weather: rainy, hour: 15, now });
+  assert.strictEqual(r.items[0].place.id, 11);
+  assert.ok(r.items[0].reasons.includes('비 오는 날 가려고 저장한 곳'));
+});
+
+test('가 본 곳은 미방문 추천에서 빠지고, 만족한 곳은 "다시 가기"로 따로', () => {
+  const list = [
+    { id: 20, name: '단골집', category: '한식', lat: 37.5446, lng: 127.0560, visited: true, avgRating: 5, lastVisitedOn: '2026-09-01' },
+    { id: 21, name: '새집', category: '한식', lat: 37.5446, lng: 127.0560, visited: false, createdAt: '2026-11-29T00:00:00Z' },
+  ];
+  const r = recommend(list, { ...here, hour: 12, now });
+  assert.deepStrictEqual(r.items.map((i) => i.place.id), [21]);
+  assert.deepStrictEqual(r.revisit.map((i) => i.place.id), [20]);
+});
+
+test('점수기를 바꿔 끼울 수 있다', () => {
+  const r = recommend(places, { ...here, now, scorers: [(ctx, p) => ({ score: p.id === 4 ? 100 : 0, reasons: ['테스트'] })], radiusKm: 1000 });
+  assert.strictEqual(r.items[0].place.id, 4);
+});

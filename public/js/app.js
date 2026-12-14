@@ -14,7 +14,16 @@
     sort: 'new',
     myLoc: null,
     activeId: null,
-      };
+    preview: null, // 지도에서 미리 보는 검색 결과 { cand, source }
+    visits: [], // 열려 있는 상세 시트의 방문 기록
+    editVisitId: null,
+    rating: null,
+    pendingPhotos: [],
+  };
+
+  // 사용자 기기 기준 오늘 날짜 (YYYY-MM-DD)
+  const localDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const stars = (n) => (n ? '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n)) : '');
 
   // ───────────── 공통 ─────────────
   async function api(path, options = {}) {
@@ -104,7 +113,8 @@
     $('#emptyList').hidden = state.places.length > 0;
     $('#placeList').innerHTML = list.map((p) => {
       const dist = state.myLoc && Number.isFinite(p.lat) ? ` · ${fmtKm(distanceKm(state.myLoc, p))}` : '';
-      const sub = [p.category, p.region].filter(Boolean).join(' · ') + dist;
+      const visitInfo = p.visitCount ? ` · 방문 ${p.visitCount}회${p.avgRating ? ` ★${p.avgRating}` : ''}` : '';
+      const sub = [p.category, p.region].filter(Boolean).join(' · ') + dist + visitInfo;
       return `<li class="place${p.visited ? ' visited' : ''}${p.id === state.activeId ? ' active' : ''}" data-id="${p.id}">
         <input type="checkbox" class="visit" ${p.visited ? 'checked' : ''} aria-label="${esc(p.name)} 가 봤어요" title="가 봤어요">
         <div class="body"><div class="name">${esc(p.name)}${isNew(p) ? '<span class="badge new">NEW</span>' : ''}</div><div class="sub">${esc(sub || p.address || '')}</div></div>
@@ -160,9 +170,9 @@
     const id = Number(li.dataset.id);
     if (e.target.classList.contains('visit')) {
       try {
-        const { place } = await api(`/api/places/${id}`, { method: 'PATCH', body: JSON.stringify({ visited: e.target.checked }) });
+        const { place } = await api(`/api/places/${id}`, { method: 'PATCH', body: JSON.stringify({ visited: e.target.checked, visitedOn: localDate() }) });
         upsertLocal(place);
-        toast(place.visited ? '가 본 곳으로 표시했어요' : '안 가본 곳으로 되돌렸어요');
+        toast(place.visited ? '가 본 곳으로 표시했어요. 눌러서 후기·사진을 남겨 보세요' : '안 가본 곳으로 되돌렸어요');
       } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
       return;
     }
@@ -197,29 +207,85 @@
     statusEl.innerHTML = msg ? `<div class="result"><span><span class="spinner"></span>${esc(msg)}</span></div>` : '';
   }
 
-  function candidateList(cands, sourceUrl) {
-    return `<ul class="cand-list">${cands.map((c, i) => `<li class="cand">
-      <div class="meta"><div class="name">${esc(c.name)}</div><div class="addr">${esc([c.category?.split('>').pop(), c.address].filter(Boolean).join(' · '))}</div></div>
-      <button type="button" class="btn btn-sm pick" data-i="${i}">이곳 저장</button></li>`).join('')}</ul>`;
+  // 이미 저장한 곳과 같은지 (서버와 같은 기준을 가볍게 따라 해서 미리 알려 줘요. 최종 판단은 서버가 해요)
+  const normName = (s = '') => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').replace(/(본점|[가-힣]{1,6}점)$/u, '');
+  function savedMatch(c) {
+    return state.places.find((p) => (c.link && p.link === c.link) ||
+      (normName(p.name) === normName(c.name) && Number.isFinite(c.lat) && distanceKm(p, c) < 0.08));
   }
 
-  function bindPicks(cands, sourceUrl, replaceId) {
-    statusEl.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', async () => {
+  function candidateList(cands, { hereDist = false } = {}) {
+    return `<ul class="cand-list">${cands.map((c, i) => {
+      const dup = savedMatch(c);
+      const dist = hereDist && state.myLoc && Number.isFinite(c.lat) ? ` · ${fmtKm(distanceKm(state.myLoc, c))}` : '';
+      return `<li class="cand">
+      <div class="meta"><div class="name">${esc(c.name)}${dup ? ' <span class="badge done">저장됨</span>' : ''}</div><div class="addr">${esc([c.category?.split('>').pop(), c.address].filter(Boolean).join(' · '))}${dist}</div></div>
+      <div class="cand-actions">
+        ${Number.isFinite(c.lat) ? `<button type="button" class="btn btn-sm peek" data-i="${i}">지도</button>` : ''}
+        <button type="button" class="btn btn-sm pick" data-i="${i}"${dup ? ' disabled' : ''}>${dup ? '저장됨' : '저장'}</button>
+      </div></li>`;
+    }).join('')}</ul>`;
+  }
+
+  async function savePlace(c, source = {}) {
+    const { place, duplicate } = await api('/api/places', { method: 'POST', body: JSON.stringify({ ...c, ...source }) });
+    upsertLocal(place);
+    return { place, duplicate };
+  }
+
+  function savedHtml(place, duplicate) {
+    return `<div class="result ok"><div class="title">${duplicate ? `'${esc(place.name)}'은(는) 이미 저장돼 있어서 하나로 합쳤어요` : `'${esc(place.name)}' 저장했어요`}</div><div class="actions"><a class="btn btn-sm btn-primary" href="#/map?place=${place.id}">지도에서 보기</a><button type="button" class="btn btn-sm" data-open="${place.id}">상세·메모</button></div></div>`;
+  }
+
+  function bindPicks(root, cands, source = {}, replaceId) {
+    root.querySelectorAll('.pick').forEach((b) => b.addEventListener('click', async () => {
       const c = cands[Number(b.dataset.i)];
       b.disabled = true;
       try {
         if (replaceId) await api(`/api/places/${replaceId}`, { method: 'DELETE' });
         if (replaceId) state.places = state.places.filter((p) => p.id !== replaceId);
-        const { place } = await api('/api/places', { method: 'POST', body: JSON.stringify({ ...c, sourceUrl }) });
-        upsertLocal(place);
+        const { place, duplicate } = await savePlace(c, source);
         focusPlace(place.id, { scrollList: true });
-        statusEl.innerHTML = `<div class="result ok"><div class="title">'${esc(place.name)}' 저장했어요</div><div class="actions"><a class="btn btn-sm btn-primary" href="#/map?place=${place.id}">지도에서 보기</a></div></div>`;
+        if (root === statusEl) statusEl.innerHTML = savedHtml(place, duplicate);
+        else { b.textContent = '저장됨'; toast(duplicate ? '이미 저장한 곳이에요' : `'${place.name}' 저장했어요`); }
       } catch (err) { toast(err.message); b.disabled = false; }
     }));
+    root.querySelectorAll('.peek').forEach((b) => b.addEventListener('click', () => previewOnMap(cands[Number(b.dataset.i)], source)));
   }
 
+  // 검색 결과를 저장하기 전에 지도에서 위치를 확인해요.
+  function previewOnMap(cand, source) {
+    state.preview = { cand, source };
+    $('#previewName').textContent = cand.name;
+    $('#previewAddr').textContent = [cand.category?.split('>').pop(), cand.address].filter(Boolean).join(' · ');
+    const dup = savedMatch(cand);
+    $('#previewSave').disabled = !!dup;
+    $('#previewSave').textContent = dup ? '이미 저장됨' : '이곳 저장';
+    $('#mapPreview').hidden = false;
+    go('map');
+    setTimeout(() => window.PPMap.preview(cand), 80);
+  }
+  function clearPreview() {
+    state.preview = null;
+    $('#mapPreview').hidden = true;
+    window.PPMap.clearPreview();
+  }
+  $('#previewCancel').addEventListener('click', () => { clearPreview(); history.back(); });
+  $('#previewSave').addEventListener('click', async () => {
+    if (!state.preview) return;
+    const btn = $('#previewSave');
+    btn.disabled = true;
+    try {
+      const { place, duplicate } = await savePlace(state.preview.cand, state.preview.source);
+      clearPreview();
+      focusPlace(place.id);
+      openSheet(place.id);
+      toast(duplicate ? '이미 저장한 곳이라 하나로 합쳤어요' : `'${place.name}' 저장했어요`);
+    } catch (err) { toast(err.message); btn.disabled = false; }
+  });
+
   function renderCapture(data) {
-    const src = data.extracted?.url || null;
+    const src = { sourceUrl: data.extracted?.url || null, sourceType: data.extracted?.sourceType, sourceText: data.extracted?.text };
     if (data.status === 'saved') {
       const p = data.place;
       upsertLocal(p);
@@ -230,19 +296,19 @@
         <div class="small muted">${esc(p.address || '')}</div>
         ${(data.reasons || []).map((r) => `<span class="tag">${esc(r)}</span>`).join('')}
         <div class="actions"><a class="btn btn-sm btn-primary" href="#/map?place=${p.id}">지도에서 보기</a><button type="button" class="btn btn-sm" data-open="${p.id}">상세·메모</button></div>
-        ${alts.length ? `<details class="more"><summary>여기가 아니에요</summary>${candidateList(alts, src)}</details>` : ''}
+        ${alts.length ? `<details class="more"><summary>여기가 아니에요</summary>${candidateList(alts)}</details>` : ''}
       </div>`;
-      if (alts.length) bindPicks(alts, src, p.id);
+      if (alts.length) bindPicks(statusEl, alts, src, p.id);
       return;
     }
     if (data.status === 'choose') {
-      statusEl.innerHTML = `<div class="result warn"><div class="title">어느 곳인지 골라 주세요</div>${candidateList(data.candidates, src)}</div>`;
-      bindPicks(data.candidates, src);
+      statusEl.innerHTML = `<div class="result warn"><div class="title">어느 곳인지 골라 주세요</div><div class="small muted">'지도'를 누르면 위치를 먼저 확인할 수 있어요</div>${candidateList(data.candidates)}</div>`;
+      bindPicks(statusEl, data.candidates, src);
       return;
     }
     const hint = data.hints?.names?.length ? `<div class="small muted">찾아본 이름: ${data.hints.names.map(esc).join(', ')}</div>` : '';
     statusEl.innerHTML = `<div class="result warn"><div class="title">${esc(data.message || '장소를 찾지 못했어요.')}</div>${hint}</div>`;
-    $('.more').open = true;
+    if (data.hints?.names?.[0] && !$('#searchInput').value) $('#searchInput').value = data.hints.names[0];
   }
 
   async function capture(payload, label) {
@@ -307,8 +373,8 @@
     try {
       const { candidates } = await api(`/api/search?q=${encodeURIComponent(q)}`);
       if (!candidates.length) { statusEl.innerHTML = '<div class="result warn"><div class="title">검색 결과가 없어요.</div></div>'; return; }
-      statusEl.innerHTML = `<div class="result"><div class="title">검색 결과</div>${candidateList(candidates)}</div>`;
-      bindPicks(candidates, null);
+      statusEl.innerHTML = `<div class="result"><div class="title">검색 결과</div><div class="small muted">'지도'를 누르면 저장하기 전에 위치를 확인할 수 있어요</div>${candidateList(candidates, { hereDist: true })}</div>`;
+      bindPicks(statusEl, candidates, { sourceType: 'search' });
     } catch (err) {
       statusEl.innerHTML = `<div class="result warn"><div class="title">${esc(err.message)}</div></div>`;
     } finally { drop.classList.remove('busy'); }
@@ -326,7 +392,9 @@
     b.push(p.visited ? '<span class="badge done">✓ 가 본 곳</span>' : '<span class="badge todo">♥ 안 가본 곳</span>');
     const days = Math.floor((Date.now() - Date.parse(p.createdAt || Date.now())) / 86400000);
     if (!p.visited && days >= 7) b.push(`<span class="badge">저장 ${days}일째</span>`);
+    if (p.visitCount) b.push(`<span class="badge">방문 ${p.visitCount}회${p.avgRating ? ` · ★${p.avgRating}` : ''}</span>`);
     if (state.myLoc && Number.isFinite(p.lat)) b.push(`<span class="badge near">📍 ${fmtKm(distanceKm(state.myLoc, p))}</span>`);
+    if (rec?.settingLabel) b.push(`<span class="badge">${esc(rec.settingLabel)}</span>`);
     (rec?.reasons || []).filter((r) => /비|눈|날씨|더운|추운/.test(r)).forEach((r) => b.push(`<span class="badge weather">☂ ${esc(r)}</span>`));
     return b.map((h, i) => h.replace('class="badge', `style="animation-delay:${i * 60}ms" class="badge`)).join('');
   }
@@ -341,6 +409,10 @@
     $('#sheetAddr').textContent = p.address || '';
     $('#sheetVisited').checked = !!p.visited;
     $('#sheetMemo').value = p.memo || '';
+    $('#sheetSource').hidden = !p.sourceText;
+    $('#sheetSourceText').textContent = p.sourceText || '';
+    closeVisitForm();
+    loadVisits(id);
     const q = encodeURIComponent(`${p.name} ${p.address || ''}`.trim());
     $('#sheetActions').innerHTML = [
       state.screen !== 'map' ? `<a class="btn" href="#/map?place=${p.id}">지도에서 보기</a>` : '',
@@ -388,10 +460,16 @@
   $('#sheetVisited').addEventListener('change', async (e) => {
     const id = state.sheetId;
     try {
-      const { place } = await api(`/api/places/${id}`, { method: 'PATCH', body: JSON.stringify({ visited: e.target.checked }) });
+      const { place } = await api(`/api/places/${id}`, { method: 'PATCH', body: JSON.stringify({ visited: e.target.checked, visitedOn: localDate() }) });
       upsertLocal(place);
       $('#sheetBadges').innerHTML = sheetBadges(place, state.recById.get(id));
-      toast(place.visited ? '가 본 곳으로 표시했어요 🎉' : '안 가본 곳으로 되돌렸어요');
+      await loadVisits(id);
+      if (place.visited) {
+        // 방금 생긴 기록에 바로 별점·후기·사진을 채울 수 있게 폼을 열어 둬요.
+        const fresh = state.visits.find((v) => !v.rating && !v.review && !v.photos.length);
+        openVisitForm(fresh || null);
+        toast('가 본 곳으로 표시했어요 🎉 별점과 사진도 남겨 보세요');
+      } else toast('안 가본 곳으로 되돌렸어요');
     } catch (err) { toast(err.message); e.target.checked = !e.target.checked; }
   });
   $('#sheetActions').addEventListener('click', async (e) => {
@@ -419,6 +497,144 @@
     dragY = null;
     sheet.style.transition = '';
     if (dy > 90) closeSheet(); else sheet.style.transform = '';
+  });
+
+
+  // ───────────── 방문 기록 (상세 시트 안) ─────────────
+  async function loadVisits(placeId) {
+    $('#visitList').innerHTML = '<li class="muted small"><span class="spinner"></span>불러오는 중…</li>';
+    try {
+      const { visits } = await api(`/api/places/${placeId}/visits`);
+      if (state.sheetId !== placeId) return;
+      state.visits = visits;
+      renderVisits();
+    } catch (err) { $('#visitList').innerHTML = `<li class="muted small">${esc(err.message)}</li>`; }
+  }
+
+  function renderVisits() {
+    const list = state.visits;
+    $('#visitCount').textContent = list.length ? String(list.length) : '';
+    $('#visitList').innerHTML = list.length ? list.map((v) => `<li class="visit-item" data-vid="${v.id}">
+        <div class="visit-head">
+          <b>${esc(v.visitedOn.replace(/-/g, '.'))}</b>
+          ${v.rating ? `<span class="stars-read" aria-label="${v.rating}점">${stars(v.rating)}</span>` : '<span class="small muted">별점 없음</span>'}
+          <span class="visit-tools">
+            <button type="button" class="icon-btn" data-act="edit">수정</button>
+            <button type="button" class="icon-btn" data-act="del">삭제</button>
+          </span>
+        </div>
+        ${v.review ? `<p class="visit-review">${esc(v.review)}</p>` : ''}
+        ${v.photos.length ? `<div class="thumbs">${v.photos.map((ph) => `<a href="${ph.url}" target="_blank" rel="noopener"><img src="${ph.url}" alt="방문 사진" loading="lazy"></a>`).join('')}</div>` : ''}
+      </li>`).join('') : '<li class="empty small">아직 방문 기록이 없어요. 다녀오면 날짜·별점·사진을 남겨 보세요.</li>';
+  }
+
+  function setRating(n) {
+    state.rating = n;
+    $('#visitStars').querySelectorAll('[data-star]').forEach((b) => b.classList.toggle('on', Number(b.dataset.star) <= (n || 0)));
+    const words = { 1: '별로였어요', 2: '아쉬웠어요', 3: '보통이에요', 4: '좋았어요', 5: '최고였어요' };
+    $('#starText').textContent = n ? `${n}점 · ${words[n]}` : '별을 눌러 주세요 (선택)';
+  }
+
+  function openVisitForm(visit) {
+    state.editVisitId = visit?.id || null;
+    state.pendingPhotos = [];
+    $('#visitDate').value = visit?.visitedOn || localDate();
+    $('#visitDate').max = localDate();
+    $('#visitReview').value = visit?.review || '';
+    setRating(visit?.rating || null);
+    renderPendingPhotos();
+    $('#visitSave').textContent = state.editVisitId ? '수정 저장' : '기록 저장';
+    $('#visitForm').hidden = false;
+    $('#addVisitBtn').hidden = true;
+    $('#visitForm').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function closeVisitForm() {
+    $('#visitForm').hidden = true;
+    $('#addVisitBtn').hidden = false;
+    state.editVisitId = null;
+    state.pendingPhotos.forEach((f) => URL.revokeObjectURL(f.preview));
+    state.pendingPhotos = [];
+  }
+  function renderPendingPhotos() {
+    $('#photoPreview').innerHTML = state.pendingPhotos.map((f, i) => `<span class="thumb-new"><img src="${f.preview}" alt=""><button type="button" data-rm="${i}" aria-label="빼기">✕</button></span>`).join('');
+    $('#photoCount').textContent = state.pendingPhotos.length ? `${state.pendingPhotos.length}장 선택 (최대 5장)` : '최대 5장';
+  }
+
+  $('#addVisitBtn').addEventListener('click', () => openVisitForm(null));
+  $('#visitCancel').addEventListener('click', closeVisitForm);
+  $('#visitStars').addEventListener('click', (e) => {
+    const n = Number(e.target.dataset?.star);
+    if (n) setRating(state.rating === n ? null : n);
+  });
+  $('#visitPhotos').addEventListener('change', (e) => {
+    const files = [...e.target.files].filter((f) => f.type.startsWith('image/'));
+    for (const f of files) {
+      if (state.pendingPhotos.length >= 5) { toast('사진은 한 번에 5장까지 올릴 수 있어요'); break; }
+      if (f.size > 10 * 1024 * 1024) { toast(`${f.name}: 10MB가 넘어요`); continue; }
+      state.pendingPhotos.push({ file: f, preview: URL.createObjectURL(f) });
+    }
+    e.target.value = '';
+    renderPendingPhotos();
+  });
+  $('#photoPreview').addEventListener('click', (e) => {
+    const i = e.target.dataset?.rm;
+    if (i === undefined) return;
+    const [f] = state.pendingPhotos.splice(Number(i), 1);
+    URL.revokeObjectURL(f.preview);
+    renderPendingPhotos();
+  });
+
+  $('#visitForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const placeId = state.sheetId;
+    const btn = $('#visitSave');
+    btn.disabled = true;
+    try {
+      const fields = { visitedOn: $('#visitDate').value, rating: state.rating ?? '', review: $('#visitReview').value.trim() };
+      let res;
+      if (state.editVisitId) {
+        res = await api(`/api/visits/${state.editVisitId}`, { method: 'PATCH', body: JSON.stringify({ ...fields, rating: state.rating ?? null }) });
+        if (state.pendingPhotos.length) {
+          const fd = new FormData();
+          state.pendingPhotos.forEach((f) => fd.append('photos', f.file));
+          const up = await api(`/api/visits/${state.editVisitId}/photos`, { method: 'POST', body: fd });
+          if (up.skippedPhotos) toast(`사진 ${up.skippedPhotos}장은 올리지 못했어요`);
+        }
+      } else {
+        const fd = new FormData();
+        Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+        state.pendingPhotos.forEach((f) => fd.append('photos', f.file));
+        res = await api(`/api/places/${placeId}/visits`, { method: 'POST', body: fd });
+        if (res.skippedPhotos) toast(`사진 ${res.skippedPhotos}장은 이미지가 아니어서 뺐어요`);
+      }
+      if (res.place) upsertLocal(res.place);
+      $('#sheetVisited').checked = true;
+      closeVisitForm();
+      await loadVisits(placeId);
+      const p = state.places.find((x) => x.id === placeId);
+      if (p) $('#sheetBadges').innerHTML = sheetBadges(p, state.recById.get(placeId));
+      toast('방문 기록을 저장했어요. 다음 추천에 반영돼요 ✨');
+    } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+  });
+
+  $('#visitList').addEventListener('click', async (e) => {
+    const act = e.target.dataset?.act;
+    const li = e.target.closest('.visit-item');
+    if (!act || !li) return;
+    const v = state.visits.find((x) => x.id === Number(li.dataset.vid));
+    if (!v) return;
+    if (act === 'edit') { openVisitForm(v); return; }
+    if (act === 'del') {
+      if (!confirm(`${v.visitedOn} 방문 기록을 지울까요? 사진도 함께 지워져요.`)) return;
+      try {
+        const { place } = await api(`/api/visits/${v.id}`, { method: 'DELETE' });
+        upsertLocal(place);
+        $('#sheetVisited').checked = place.visited;
+        $('#sheetBadges').innerHTML = sheetBadges(place, state.recById.get(place.id));
+        await loadVisits(place.id);
+        toast('방문 기록을 지웠어요');
+      } catch (err) { toast(err.message); }
+    }
   });
 
   // ───────────── 날씨 / 추천 ─────────────
@@ -459,25 +675,99 @@
       parts.push(`${SLOT[data.slot]} 시간대`);
       if (data.widened) parts.push('근처 5km 안에는 없어서 가까운 순으로 보여드려요');
       if (locNote) parts.push(locNote);
+      if (data.usedProfile) parts.push('내 방문 기록 반영');
       $('#recMeta').textContent = parts.join(' · ');
-      state.recById = new Map(data.items.map((it) => [it.place.id, it]));
-      $('#recList').innerHTML = data.items.length ? data.items.map((it, i) => `<li class="rec" data-id="${it.place.id}">
-          <span class="rank">${i + 1}</span>
-          <div><div class="name">${esc(it.place.name)}</div><div class="sub">${esc([it.place.category, it.place.region].filter(Boolean).join(' · '))}</div>
-          <div>${it.reasons.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div></div>
-        </li>`).join('') : `<li class="empty">${state.places.length ? '저장한 곳에 위치 정보가 없어서 추천할 수 없어요. 이름으로 다시 검색해 저장해 주세요.' : '추천할 곳이 아직 없어요. 먼저 장소를 저장해 주세요.'}</li>`;
+      state.recById = new Map([...data.items, ...(data.revisit || [])].map((it) => [it.place.id, it]));
+      const emptyMsg = !state.places.length ? '추천할 곳이 아직 없어요. 먼저 장소를 저장해 주세요.'
+        : data.excludedVisited && data.excludedVisited === state.places.length ? '저장한 곳을 모두 가 봤어요! 새 장소를 저장하거나 아래 "근처 새로운 곳"을 찾아보세요.'
+          : '저장한 곳에 위치 정보가 없어서 추천할 수 없어요. 이름으로 다시 검색해 저장해 주세요.';
+      $('#recList').innerHTML = data.items.length ? data.items.map((it, i) => recItem(it, i + 1)).join('') : `<li class="empty">${emptyMsg}</li>`;
+      $('#revisitBox').hidden = !data.revisit?.length;
+      $('#revisitList').innerHTML = (data.revisit || []).map((it) => recItem(it, '↺')).join('');
+      renderTaste(data.profile);
       if (state.sort === 'near') renderList();
     } catch (err) {
       $('#recMeta').textContent = err.message;
     } finally { btn.disabled = false; }
   }
+  function recItem(it, rank) {
+    const chips = [
+      it.distanceText ? `<span class="chip-s dist">📍 ${esc(it.distanceText)}</span>` : '',
+      it.settingLabel ? `<span class="chip-s ${it.setting || ''}">${it.setting === 'outdoor' ? '🌳' : it.setting === 'indoor' ? '🏠' : '❔'} ${esc(it.settingLabel)}</span>` : '',
+      it.place.category ? `<span class="chip-s">${esc(it.place.category)}</span>` : '',
+    ].join('');
+    return `<li class="rec" data-id="${it.place.id}" tabindex="0">
+      <span class="rank">${rank}</span>
+      <div><div class="name">${esc(it.place.name)}</div>
+        <div class="rec-chips">${chips}</div>
+        <div class="why">${it.reasons.map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div></div>
+    </li>`;
+  }
+
+  function renderTaste(summary) {
+    if (!summary) return;
+    $('#tasteMsg').textContent = summary.message;
+    $('#tasteLevel').innerHTML = [1, 2, 3].map((n) => `<i class="${n <= summary.level ? 'on' : ''}"></i>`).join('');
+    $('#tasteLevel').title = summary.totalVisits ? `방문 기록 ${summary.totalVisits}개` : '아직 기록 없음';
+    $('#tasteChips').innerHTML = [
+      ...(summary.likes || []).map((l) => `<span class="tag">♥ ${esc(l)}</span>`),
+      ...(summary.areas || []).map((a) => `<span class="tag area">📍 ${esc(a)}</span>`),
+    ].join('');
+    loadRecentVisits();
+  }
+
+  async function loadRecentVisits() {
+    try {
+      const { visits } = await api('/api/visits');
+      $('#recentVisits').innerHTML = visits.slice(0, 3).map((v) => `<li data-id="${v.placeId}">
+        ${v.photos[0] ? `<img src="${v.photos[0].url}" alt="" loading="lazy">` : '<span class="ph">📍</span>'}
+        <div><b>${esc(v.place.name)}</b><div class="small muted">${esc(v.visitedOn.replace(/-/g, '.'))}${v.rating ? ` · ${stars(v.rating)}` : ''}</div>
+        ${v.review ? `<div class="small review">${esc(v.review)}</div>` : ''}</div></li>`).join('');
+    } catch { /* 요약만 못 보여 줄 뿐이라 조용히 넘어가요 */ }
+  }
+  $('#recentVisits').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-id]');
+    if (li) openSheet(Number(li.dataset.id));
+  });
+
   $('#recBtn').addEventListener('click', () => loadRecommendations());
-  $('#recList').addEventListener('click', (e) => {
-    const li = e.target.closest('.rec');
-    if (!li) return;
-    const id = Number(li.dataset.id);
-    focusPlace(id, { scrollList: true });
-    openSheet(id, state.recById.get(id));
+  ['#recList', '#revisitList'].forEach((sel) => {
+    const open = (e) => {
+      const li = e.target.closest('.rec');
+      if (!li) return;
+      const id = Number(li.dataset.id);
+      focusPlace(id, { scrollList: true });
+      openSheet(id, state.recById.get(id));
+    };
+    $(sel).addEventListener('click', open);
+    $(sel).addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
+  });
+
+  // 근처 새로운 곳 (저장 안 한 곳)
+  $('#discoverBtn').addEventListener('click', async () => {
+    const btn = $('#discoverBtn');
+    btn.disabled = true;
+    $('#discoverMeta').innerHTML = '<span class="spinner"></span>근처를 찾는 중이에요…';
+    $('#discoverList').innerHTML = '';
+    try {
+      if (!state.myLoc) await locate();
+      const q = new URLSearchParams({ lat: state.myLoc.lat, lng: state.myLoc.lng, hour: String(new Date().getHours()) });
+      const data = await api(`/api/discover?${q}`);
+      if (data.status === 'no_area') { $('#discoverMeta').textContent = data.message; return; }
+      $('#discoverMeta').textContent = data.items.length
+        ? `${data.area} 주변, ${data.keywords.join(' · ')} 기준으로 3km 안의 곳이에요.`
+        : `${data.area}에서 3km 안에 새로 찾은 곳이 없어요.`;
+      const cands = data.items.map((it) => it.candidate);
+      $('#discoverList').outerHTML = candidateList(cands, { hereDist: true }).replace('<ul class="cand-list">', '<ul class="cand-list" id="discoverList">');
+      const list = $('#discoverList');
+      list.querySelectorAll('.cand').forEach((li, i) => {
+        const it = data.items[i];
+        li.querySelector('.meta').insertAdjacentHTML('beforeend', `<div>${[it.settingLabel, ...it.reasons.slice(1)].map((r) => `<span class="tag">${esc(r)}</span>`).join('')}</div>`);
+      });
+      bindPicks(list, cands, { sourceType: 'search' });
+    } catch (err) {
+      $('#discoverMeta').textContent = err.message;
+    } finally { btn.disabled = false; }
   });
 
   // ───────────── 화면 전환 (#/home, #/map, #/add, #/list) ─────────────
@@ -520,6 +810,7 @@
       $('#backBtn').hidden = name === 'home';
       closeSheet();
     }
+    if (name !== 'map' && state.preview) clearPreview();
     if (name === 'map') {
       setTimeout(() => window.PPMap.resize(), 50);
       const id = Number(params.get('place'));

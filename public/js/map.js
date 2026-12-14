@@ -65,6 +65,15 @@ window.PPMap = (() => {
       },
       center(loc) { map.setCenter(new maps.LatLng(loc.lat, loc.lng)); if (map.getZoom() < 14) map.setZoom(14); },
       resize() { maps.Event.trigger(map, 'resize'); },
+      preview(c) {
+        const pos = new maps.LatLng(c.lat, c.lng);
+        const icon = { content: '<div class="pin preview"></div>', anchor: new maps.Point(12, 30) };
+        if (!this._pv) this._pv = new maps.Marker({ position: pos, map, icon, zIndex: 900 });
+        else { this._pv.setPosition(pos); this._pv.setMap(map); }
+        map.setCenter(pos);
+        if (map.getZoom() < 16) map.setZoom(16);
+      },
+      clearPreview() { this._pv?.setMap(null); },
       showMe(loc) {
         const pos = new maps.LatLng(loc.lat, loc.lng);
         if (!me) me = new maps.Marker({ position: pos, map, icon: { content: '<div class="me-dot"></div>', anchor: new maps.Point(9, 9) }, zIndex: 1000 });
@@ -124,6 +133,13 @@ window.PPMap = (() => {
       },
       center(loc) { map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), 14)); },
       resize() { map.invalidateSize(); },
+      preview(c) {
+        const ic = L.divIcon({ html: '<div class="pin preview"></div>', className: 'pin-wrap', iconSize: [24, 30], iconAnchor: [12, 30] });
+        if (!this._pv) this._pv = L.marker([c.lat, c.lng], { icon: ic, zIndexOffset: 900 }).addTo(map);
+        else this._pv.setLatLng([c.lat, c.lng]).addTo(map);
+        map.setView([c.lat, c.lng], Math.max(map.getZoom(), 16));
+      },
+      clearPreview() { this._pv?.remove(); },
       destroy() { map.remove(); },
     };
   }
@@ -133,6 +149,7 @@ window.PPMap = (() => {
     impl.sync(last.places, last.activeId, last.onClick);
     impl.fit(last.places);
     if (last.me) impl.showMe(last.me);
+    if (last.preview) impl.preview(last.preview);
   }
 
   async function useLeaflet(el, reason) {
@@ -176,5 +193,8 @@ window.PPMap = (() => {
     showMe(loc) { last.me = loc; if (impl) impl.showMe(loc); },
     center(loc) { impl?.center(loc); },
     resize() { impl?.resize?.(); },
+    // 저장하기 전에 검색 결과 위치를 지도에서 확인할 때 쓰는 임시 핀
+    preview(c) { if (!Number.isFinite(c?.lat)) return; last.preview = c; impl?.preview(c); },
+    clearPreview() { last.preview = null; impl?.clearPreview?.(); },
   };
 })();

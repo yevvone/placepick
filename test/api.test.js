@@ -57,9 +57,15 @@ test('회원가입 → 캡처 저장 → 방문 표시 → 추천 → 삭제', a
     r = await call(`/api/places/${id}`, { method: 'PATCH', json: { visited: true } });
     assert.strictEqual(r.body.place.visited, true);
 
+    // 가 본 곳은 미방문 추천에서 빠지고, 체크만 해도 방문 기록이 하나 생겨요.
     r = await call('/api/recommend?lat=37.5446&lng=127.0559&hour=15');
-    assert.strictEqual(r.body.items.length, 1);
+    assert.strictEqual(r.body.items.length, 0);
+    assert.strictEqual(r.body.excludedVisited, 1);
     assert.strictEqual(r.body.weather, null);
+    r = await call('/api/recommend?lat=37.5446&lng=127.0559&hour=15&includeVisited=1');
+    assert.strictEqual(r.body.items.length, 1);
+    r = await call(`/api/places/${id}/visits`);
+    assert.strictEqual(r.body.visits.length, 1);
 
     r = await call(`/api/places/${id}`, { method: 'DELETE' });
     assert.strictEqual(r.body.deleted, 1);

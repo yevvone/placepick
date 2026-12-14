@@ -38,14 +38,37 @@
             <h2 id="recTitle">지금 가기 좋은 곳</h2>
             <button class="btn btn-sm" id="recBtn" type="button">내 위치로 추천</button>
           </div>
-          <p class="muted small" id="recMeta">위치와 날씨, 시간대를 보고 저장해 둔 곳 중에서 골라 드려요.</p>
+          <p class="muted small" id="recMeta">위치와 날씨, 시간대, 내 방문 기록을 보고 아직 안 가 본 곳 중에서 골라 드려요.</p>
           <ol class="rec-list" id="recList"></ol>
+          <div class="revisit" id="revisitBox" hidden>
+            <h3 class="sub-head">다시 가고 싶은 곳</h3>
+            <ul class="rec-list" id="revisitList"></ul>
+          </div>
           <a class="btn btn-block" href="#/map">지도에서 전부 보기</a>
+        </section>
+
+        <section class="card" aria-labelledby="tasteTitle">
+          <div class="card-head">
+            <h2 id="tasteTitle">내 취향</h2>
+            <span class="taste-level" id="tasteLevel" aria-label="취향 학습 정도"></span>
+          </div>
+          <p class="muted small" id="tasteMsg">방문 기록을 남기면 취향에 맞춰 추천이 달라져요.</p>
+          <div class="chips" id="tasteChips"></div>
+          <ul class="recent-visits" id="recentVisits"></ul>
+        </section>
+
+        <section class="card" aria-labelledby="discoverTitle">
+          <div class="card-head">
+            <h2 id="discoverTitle">근처 새로운 곳</h2>
+            <button class="btn btn-sm" id="discoverBtn" type="button">찾아보기</button>
+          </div>
+          <p class="muted small" id="discoverMeta">아직 저장하지 않은 곳 중에서 지금 날씨·시간·취향에 맞는 근처 장소를 네이버에서 찾아봐요.</p>
+          <ul class="cand-list" id="discoverList"></ul>
         </section>
 
         <a class="cta" href="#/add">
           <span class="cta-plus">＋</span>
-          <span><b>새 장소 저장하기</b><br><span class="small">인스타 캡처나 링크를 붙여 넣으세요</span></span>
+          <span><b>새 장소 저장하기</b><br><span class="small">링크 · 캡처 이미지 · 이름/주소 검색</span></span>
         </a>
       </div>
     </section>
@@ -60,6 +83,13 @@
         </div>
         <button type="button" class="fab-loc" id="locBtn" aria-label="내 위치"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg></button>
         <p class="map-note" id="mapNote" hidden></p>
+        <div class="map-preview" id="mapPreview" hidden>
+          <div class="meta"><div class="name" id="previewName"></div><div class="addr" id="previewAddr"></div></div>
+          <div class="actions">
+            <button type="button" class="btn btn-sm btn-primary" id="previewSave">이곳 저장</button>
+            <button type="button" class="btn btn-sm" id="previewCancel">닫기</button>
+          </div>
+        </div>
         <div class="map-fallback" id="mapFallback" hidden>
           <p><b>지도를 불러오지 못했어요.</b></p>
           <p class="muted small">인터넷 연결과 네이버 지도 키(NAVER_MAP_CLIENT_ID)를 확인해 주세요. 목록과 추천은 그대로 쓸 수 있어요.</p>
@@ -72,23 +102,25 @@
       <div class="screen-inner">
         <section class="card" aria-labelledby="addTitle">
           <h2 id="addTitle">장소 저장하기</h2>
+          <p class="muted small">세 가지 방법 중 편한 걸로 저장하세요. 이미 저장한 곳이면 새로 만들지 않고 합쳐요.</p>
+          <h3 class="step-head"><span class="step">1</span> 링크로 저장</h3>
+          <form class="row" id="linkForm">
+            <input id="linkInput" type="text" inputmode="url" placeholder="인스타·블로그 링크 붙여넣기" aria-label="링크">
+            <button class="btn btn-primary" type="submit">저장</button>
+          </form>
+          <p class="muted small hint">인스타그램은 로그인 없이 보이는 미리보기 글만 읽을 수 있어요. 안 되면 캡처로 올려 주세요.</p>
+          <h3 class="step-head"><span class="step">2</span> 캡처 이미지로 저장</h3>
           <div class="drop" id="dropZone" tabindex="0" role="button" aria-label="캡처 이미지 올리기">
             <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"/></svg>
             <p><b>인스타 캡처를 붙여 넣거나</b> 여기로 끌어다 놓으세요</p>
             <p class="muted small">Ctrl+V · 클릭해서 고르기 · 모바일은 탭해서 사진 선택</p>
             <input type="file" id="fileInput" accept="image/*" hidden>
           </div>
-          <form class="row" id="linkForm">
-            <input id="linkInput" type="text" inputmode="url" placeholder="인스타·블로그 링크 붙여넣기" aria-label="링크">
-            <button class="btn btn-primary" type="submit">저장</button>
+          <h3 class="step-head"><span class="step">3</span> 이름·주소로 검색</h3>
+          <form class="row" id="searchForm">
+            <input id="searchInput" type="text" placeholder="예: 성수 온니앙, 연무장길 45" aria-label="장소 이름이나 주소">
+            <button class="btn" type="submit">검색</button>
           </form>
-          <details class="more">
-            <summary>링크가 안 되면? 가게 이름으로 찾기</summary>
-            <form class="row" id="searchForm">
-              <input id="searchInput" type="text" placeholder="예: 성수 온니앙" aria-label="가게 이름">
-              <button class="btn" type="submit">검색</button>
-            </form>
-          </details>
           <div id="captureStatus" class="status" aria-live="polite"></div>
         </section>
       </div>
@@ -137,7 +169,36 @@
       <p class="muted small" id="sheetSub"></p>
       <p class="sheet-addr" id="sheetAddr"></p>
       <label class="visit-toggle"><input type="checkbox" id="sheetVisited"> <span>가 봤어요</span></label>
-      <label class="memo">메모<textarea id="sheetMemo" rows="2" maxlength="300" placeholder="예: 말차 라떼 꼭 먹기, 주말엔 웨이팅 김"></textarea></label>
+      <label class="memo">메모 <span class="muted small">(저장한 이유를 적으면 추천에 반영돼요)</span><textarea id="sheetMemo" rows="2" maxlength="300" placeholder="예: 비 오는 날 가기, 말차 라떼 꼭 먹기"></textarea></label>
+      <details class="source-text" id="sheetSource" hidden><summary>저장할 때 읽은 글</summary><p class="small muted" id="sheetSourceText"></p></details>
+
+      <section class="visits" aria-labelledby="visitsTitle">
+        <div class="card-head">
+          <h3 id="visitsTitle" class="sub-head">방문 기록 <span class="count" id="visitCount"></span></h3>
+          <button type="button" class="btn btn-sm btn-primary" id="addVisitBtn">＋ 기록 남기기</button>
+        </div>
+        <form class="visit-form" id="visitForm" hidden>
+          <div class="row">
+            <label class="field">방문 날짜<input type="date" id="visitDate" required></label>
+          </div>
+          <fieldset class="stars" id="visitStars">
+            <legend>만족도</legend>
+            <button type="button" data-star="1" aria-label="1점">★</button><button type="button" data-star="2" aria-label="2점">★</button><button type="button" data-star="3" aria-label="3점">★</button><button type="button" data-star="4" aria-label="4점">★</button><button type="button" data-star="5" aria-label="5점">★</button>
+            <span class="small muted" id="starText">별을 눌러 주세요 (선택)</span>
+          </fieldset>
+          <label class="memo">후기<textarea id="visitReview" rows="2" maxlength="1000" placeholder="예: 말차 라떼 진하고 좋았음. 주말 2시엔 30분 대기"></textarea></label>
+          <label class="photo-pick">
+            <input type="file" id="visitPhotos" accept="image/*" multiple>
+            <span class="btn btn-sm">📷 사진 추가</span> <span class="small muted" id="photoCount">최대 5장</span>
+          </label>
+          <div class="thumbs" id="photoPreview"></div>
+          <div class="row end">
+            <button type="button" class="btn btn-sm" id="visitCancel">취소</button>
+            <button type="submit" class="btn btn-sm btn-primary" id="visitSave">저장</button>
+          </div>
+        </form>
+        <ul class="visit-list" id="visitList"></ul>
+      </section>
       <div class="sheet-actions" id="sheetActions"></div>
     </div>
   </section>
