@@ -94,7 +94,7 @@ function timeScorer(ctx, p, f) {
 
 // 저장할 때 남긴 메모나 게시물 글에서 "언제 가면 좋은지" 힌트를 읽어요.
 const CONTEXT_RULES = [
-  { re: /비\s?(오는|올|내리는)\s?날|우천|비\s?올\s?때/, when: (c) => c.weather?.kind?.wet, reason: '비 오는 날 가려고 저장한 곳' },
+  { re: /비\s?(오는|올|내리는)\s?날|비오는날|우천|비\s?올\s?때/, when: (c) => c.weather?.kind?.wet, reason: '비 오는 날 가려고 저장한 곳' },
   { re: /(맑은|화창한)\s?날|날\s?좋을\s?때|날씨\s?좋은\s?날/, when: (c) => c.weather?.kind?.niceOutside, reason: '날 좋을 때 가려고 저장한 곳' },
   { re: /브런치|아침|모닝/, when: (c) => c.slot === 'morning' || c.slot === 'lunch', reason: '메모에 브런치·아침이라고 적어 둔 곳' },
   { re: /점심|런치/, when: (c) => c.slot === 'lunch', reason: '메모에 점심이라고 적어 둔 곳' },
@@ -108,8 +108,12 @@ const CONTEXT_RULES = [
 const WISH_RE = /(꼭|무조건|가\s?보고\s?싶|가야\s?(지|함|해)|위시|저장각|버킷)/;
 
 function contextScorer(ctx, p) {
-  const memo = p.memo || '';
+  const memo = `${p.memo || ''} ${(p.tags || []).join(' ')}`;
   const text = `${memo} ${p.sourceText || ''}`;
+  if (p.bucket) {
+    const r = text.trim() ? contextScorer(ctx, { ...p, bucket: false }) : null;
+    return { score: WEIGHTS.wish + 4 + (r?.score || 0), reasons: [...(r?.reasons || []), '버킷리스트에 담은 곳'] };
+  }
   if (!text.trim()) return null;
   let score = 0;
   const reasons = [];

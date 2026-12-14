@@ -129,9 +129,15 @@ function apiRouter({ places, visits, ocr, search = naver.localSearch, weather = 
     }
     const sourceType = ['link', 'image', 'text', 'search'].includes(p.sourceType) ? p.sourceType : 'search';
     const saved = await places.upsert(req.session.user.id, toSavable({ ...p, lat: Number(p.lat), lng: Number(p.lng) }, {
-      sourceUrl: p.sourceUrl, memo: p.memo, sourceType, sourceText: p.sourceText,
+      sourceUrl: p.sourceUrl, memo: p.memo, sourceType, sourceText: p.sourceText, tags: p.tags, bucket: p.bucket,
     }));
     res.json({ ok: true, ...saved, duplicate: !saved.created, place: await places.get(req.session.user.id, saved.id) });
+  });
+
+  r.get('/places/:id', async (req, res) => {
+    const place = await places.get(req.session.user.id, Number(req.params.id));
+    if (!place) return res.status(404).json({ ok: false, error: '장소를 찾을 수 없어요.' });
+    res.json({ ok: true, place });
   });
 
   r.patch('/places/:id', async (req, res) => {
@@ -316,6 +322,7 @@ function apiRouter({ places, visits, ocr, search = naver.localSearch, weather = 
     const lng = num(req.query.lng);
     const hour = num(req.query.hour);
     const radiusKm = Math.min(Math.max(num(req.query.radius) || 5, 0.5), 50);
+    const limit = Math.min(Math.max(num(req.query.limit) || 5, 1), 30);
     const includeVisited = req.query.includeVisited === '1';
     const userId = req.session.user.id;
     const [list, w, profile] = await Promise.all([
@@ -323,7 +330,7 @@ function apiRouter({ places, visits, ocr, search = naver.localSearch, weather = 
       weather.current({ lat, lng }),
       loadProfile(userId),
     ]);
-    const result = recommend(list, { lat, lng, hour, weather: w, radiusKm, profile, includeVisited });
+    const result = recommend(list, { lat, lng, hour, weather: w, radiusKm, profile, includeVisited, limit });
     res.json({ ok: true, weather: w, profile: summarizeProfile(profile), ...result });
   });
 

@@ -189,3 +189,19 @@ test('근처 새 장소: 저장한 곳과 멀리 있는 곳은 빼고 보여준�
     assert.ok(r.body.items[0].distanceText);
   } finally { await close(); }
 });
+
+test('태그·버킷리스트 저장과 추천 반영', async () => {
+  const { call, close } = await boot();
+  try {
+    const save = async (p) => (await call('/api/places', { method: 'POST', json: p })).body.place;
+    const a = await save(place('카페하나', { lat: 37.5446, lng: 127.0560, tags: ['#데이트', '데이트', '  비오는날 '] }));
+    assert.deepStrictEqual(a.tags, ['데이트', '비오는날']);
+    const b = await save(place('카페둘', { lat: 37.5446, lng: 127.0560 }));
+    let r = await call(`/api/places/${b.id}`, { method: 'PATCH', json: { bucket: true, tags: ['버킷'] } });
+    assert.strictEqual(r.body.place.bucket, true);
+    assert.deepStrictEqual(r.body.place.tags, ['버킷']);
+    r = await call('/api/recommend?lat=37.5446&lng=127.0559&hour=16');
+    assert.strictEqual(r.body.items[0].place.id, b.id);
+    assert.ok(r.body.items[0].reasons.includes('버킷리스트에 담은 곳'));
+  } finally { await close(); }
+});

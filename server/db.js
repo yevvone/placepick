@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const sqlite3 = require('sqlite3');
+const { placeGroup, placeSetting } = require('./services/placeKind');
 
 function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -54,6 +55,8 @@ async function migrate(db) {
     visited_at: 'TEXT',
     source_type: 'TEXT', // link | image | search | text | manual
     source_text: 'TEXT', // 게시물 글이나 캡처 글 일부 (추천 맥락에 씀)
+    tags: 'TEXT', // JSON 배열 ["데이트","비오는날"]
+    bucket: 'INTEGER NOT NULL DEFAULT 0', // 버킷리스트(꼭 가 볼 곳)
   };
   for (const [name, type] of Object.entries(add)) {
     if (!cols.has(name)) await db.run(`ALTER TABLE places ADD COLUMN ${name} ${type}`);
@@ -91,14 +94,41 @@ async function migrate(db) {
 
 const PLACE_COLUMNS = `p.id, p.name, p.address, p.lat, p.lng, p.region, p.category, p.phone, p.link,
   p.source_url AS sourceUrl, p.source_type AS sourceType, p.source_text AS sourceText, p.memo, p.visited,
-  p.visited_at AS visitedAt, p.created_at AS createdAt,
+  p.visited_at AS visitedAt, p.created_at AS createdAt, p.tags, p.bucket,
+  (SELECT ph.id FROM visit_photos ph JOIN visits v ON v.id=ph.visit_id WHERE v.place_id=p.id
+     ORDER BY v.visited_on DESC, ph.id DESC LIMIT 1) AS coverPhotoId,
   (SELECT COUNT(*) FROM visits v WHERE v.place_id=p.id) AS visitCount,
   (SELECT MAX(visited_on) FROM visits v WHERE v.place_id=p.id) AS lastVisitedOn,
   (SELECT ROUND(AVG(rating), 1) FROM visits v WHERE v.place_id=p.id AND rating IS NOT NULL) AS avgRating`;
 
+function parseTags(raw) {
+  try { const t = JSON.parse(raw || '[]'); return Array.isArray(t) ? t : []; } catch { return []; }
+}
+
+// 태그: '#' 떼고, 20자까지, 10개까지, 중복 없이
+function cleanTags(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const t of list) {
+    const v = String(t || '').replace(/^#+/, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (v && !out.includes(v)) out.push(v);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 function toPlace(row) {
   if (!row) return row;
-  return { ...row, visited: !!row.visited };
+  const { coverPhotoId, ...rest } = row;
+  return {
+    ...rest,
+    visited: !!row.visited,
+    bucket: !!row.bucket,
+    tags: parseTags(row.tags),
+    coverPhoto: coverPhotoId ? `/api/photos/${coverPhotoId}` : null,
+    group: placeGroup(row), // cafe | meal | night | culture | outdoor | etc (화면 아이콘·취향 리포트용)
+    setting: placeSetting(row), // indoor | outdoor | unknown
+  };
 }
 
 // 중복 판정용: 공백·기호를 빼고, "성수점" 같은 지점 꼬리도 떼어 냅니다.
@@ -171,9 +201,10 @@ function placesRepo(db) {
         return { id: existingId, created: false };
       }
       const { lastID } = await db.run(
-        `INSERT INTO places(user_id, name, address, lat, lng, region, category, phone, link, source_url, source_type, source_text, memo, created_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [userId, name, address, ...values, p.sourceUrl || null, p.sourceType || 'manual', sourceText, p.memo || null, new Date().toISOString()]
+        `INSERT INTO places(user_id, name, address, lat, lng, region, category, phone, link, source_url, source_type, source_text, memo, tags, bucket, created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [userId, name, address, ...values, p.sourceUrl || null, p.sourceType || 'manual', sourceText, p.memo || null,
+          JSON.stringify(cleanTags(p.tags)), p.bucket ? 1 : 0, new Date().toISOString()]
       );
       return { id: lastID, created: true };
     },
@@ -181,6 +212,8 @@ function placesRepo(db) {
       const sets = [];
       const params = [];
       if ('memo' in patch) { sets.push('memo=?'); params.push(patch.memo || ''); }
+      if ('tags' in patch) { sets.push('tags=?'); params.push(JSON.stringify(cleanTags(patch.tags))); }
+      if ('bucket' in patch) { sets.push('bucket=?'); params.push(patch.bucket ? 1 : 0); }
       if ('visited' in patch) {
         sets.push('visited=?', 'visited_at=?');
         params.push(patch.visited ? 1 : 0, patch.visited ? new Date().toISOString() : null);
@@ -319,4 +352,4 @@ function usersRepo(db) {
   };
 }
 
-module.exports = { open, migrate, placesRepo, usersRepo, visitsRepo, isSamePlace };
+module.exports = { open, migrate, placesRepo, usersRepo, visitsRepo, isSamePlace, cleanTags };
