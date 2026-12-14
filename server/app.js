@@ -6,7 +6,7 @@ const FileStore = require('session-file-store')(session);
 const config = require('./config');
 const { authRouter, requireLogin } = require('./routes/auth');
 const { apiRouter, apiErrorHandler } = require('./routes/api');
-const { placesRepo, usersRepo } = require('./db');
+const { placesRepo, usersRepo, visitsRepo } = require('./db');
 
 /**
  * @param db  db.open() 결과 (migrate 완료된 상태)
@@ -41,6 +41,8 @@ function createApp(db, opts = {}) {
   app.use('/auth', authRouter(usersRepo(db)));
   app.use('/api', requireLogin, apiRouter({
     places: placesRepo(db),
+    visits: visitsRepo(db),
+    photoDir: opts.photoDir || path.join(config.dataDir, 'uploads'),
     ocr: opts.ocr || require('./services/ocr'),
     search: opts.search,
     weather: opts.weather,
